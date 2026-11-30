@@ -16,6 +16,7 @@ from manager.storage import Store
 def mock_daemon_mode(monkeypatch):
     monkeypatch.setattr('manager.orchestrator.docker_is_rootless', lambda runner: False)
     monkeypatch.setattr('manager.orchestrator.validate_token', lambda *args: None)
+    monkeypatch.setattr('manager.orchestrator.check_build_capacity', lambda *args: None)
 
 
 def revision(tag="v1.0.0", sha="a" * 40):

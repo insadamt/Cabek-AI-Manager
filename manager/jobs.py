@@ -51,8 +51,8 @@ class Jobs:
             with self.store.operation_lock():
                 operation(self.log)
             status, error = "completed", None
-        except Exception as failure:
-            status, error = "failed", str(failure)
+        except BaseException as failure:
+            status, error = "failed", str(failure) or type(failure).__name__
         with self.lock:
             job = self.snapshot()
             job.update(status=status, error=error, finished_at=timestamp())

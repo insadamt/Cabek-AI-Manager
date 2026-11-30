@@ -48,3 +48,19 @@ def test_restart_reports_interrupted_operation(tmp_path):
         assert jobs.snapshot()['status'] == 'interrupted'
     finally:
         jobs.close()
+
+
+def test_worker_base_exception_is_recorded(tmp_path):
+    import time
+    jobs = Jobs(Store(tmp_path))
+    def fail(log):
+        raise SystemExit('worker exited')
+    try:
+        jobs.submit('test', fail)
+        deadline = time.monotonic() + 3
+        while jobs.snapshot()['status'] == 'running' and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert jobs.snapshot()['status'] == 'failed'
+        assert jobs.snapshot()['error'] == 'worker exited'
+    finally:
+        jobs.close()

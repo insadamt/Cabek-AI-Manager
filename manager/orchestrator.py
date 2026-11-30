@@ -9,6 +9,7 @@ from manager.backend import drain, request_gateway, request_native, resume
 from manager.backups import create_backup, restore_backup
 from manager.catalog import COMPONENTS
 from manager.commands import CommandRunner
+from manager.build_resources import build_parallelism, check_build_capacity
 from manager.configuration import SiteConfig, RETIRED_FIELDS, data_root
 from manager.github_credentials import github_token, validate_token
 from manager.compose import render_compose, prepare_runtime_directories
@@ -147,9 +148,12 @@ class Orchestrator:
         self.store.write('candidate-compose', candidate)
         prepare_runtime_directories(self.store.root, config)
         candidate_command = ['docker', 'compose', '-p', candidate['name'], '-f', str(self.store.root / 'candidate-compose.json')]
-        log('Building all applications using Manager-owned recipes and unchanged sources.')
+        check_build_capacity(runner, self.store.root)
+        parallelism = build_parallelism()
+        log(f'Building all applications (up to {parallelism} builds at a time).')
         runner.run([*candidate_command, 'config', '--quiet'], timeout=30)
-        runner.run([*candidate_command, 'build'], timeout=3600)
+        runner.run([*candidate_command, 'build'], timeout=3600, idle_timeout=600, detect_buildkit_failure=True,
+                   env={'COMPOSE_PARALLEL_LIMIT': str(parallelism), 'BUILDKIT_PROGRESS': 'plain'})
         manager_update = prepare_manager(self.store, targets['manager'], runner, log)
         previous_config = self.active_configuration()
         backup = None

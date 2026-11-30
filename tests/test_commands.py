@@ -49,3 +49,22 @@ def test_host_token_variable_is_excluded_from_child_environment(monkeypatch):
         [sys.executable, "-c", "import os; print('CABEK_GITHUB_TOKEN' in os.environ)"], quiet=True,
     )
     assert output.strip() == "False"
+
+
+def test_repeated_buildkit_failures_stop_and_reap_child(tmp_path):
+    marker = tmp_path / 'pid'
+    script = "import os,time,sys; open(sys.argv[1],'w').write(str(os.getpid())); [print('session healthcheck failed', flush=True) for _ in range(5)]; time.sleep(30)"
+    with pytest.raises(RuntimeError, match='healthcheck failures'):
+        CommandRunner().run([sys.executable, '-c', script, marker], detect_buildkit_failure=True)
+    with pytest.raises(ProcessLookupError):
+        __import__('os').kill(int(marker.read_text()), 0)
+
+
+def test_inactive_process_is_terminated():
+    with pytest.raises(RuntimeError, match='inactive'):
+        CommandRunner().run([sys.executable, '-c', 'import time; time.sleep(30)'], idle_timeout=.2)
+
+
+def test_large_input_to_nonreading_child_does_not_bypass_timeout():
+    with pytest.raises(RuntimeError, match='timed out'):
+        CommandRunner().run([sys.executable, '-c', 'import time; time.sleep(30)'], input_text='x' * 1000000, timeout=.2)
