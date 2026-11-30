@@ -146,7 +146,11 @@ class Configuration:
         installed = self.store.read("installed-configuration", {})
         if installed and config.data_directory != installed.get("data_directory", ""):
             raise ValueError("Moving installed station data requires an explicit data migration.")
-        self.store.write("configuration", config.model_dump())
+        values = config.model_dump()
+        legacy = self.store.read("configuration", {}).get("github_token")
+        if legacy:
+            values["github_token"] = legacy
+        self.store.write("configuration", values)
         return config
 
     def public(self):

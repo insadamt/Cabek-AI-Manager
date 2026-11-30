@@ -13,6 +13,9 @@ from dotenv import dotenv_values
 from manager.catalog import COMPONENTS
 from manager.releases import GitHub
 
+# Published updates must explicitly support the private station credential format.
+GITHUB_CREDENTIAL_FORMAT = 1
+
 
 def github_token(root):
     path = Path(root) / '.env'
@@ -45,8 +48,10 @@ def validate_token(token, runner):
             release = client.latest(component.repository)
             with client.open_authenticated(f"repos/{component.repository}/tarball/{release['sha']}", timeout=120):
                 pass
-        except (ValueError, OSError, KeyError, TypeError):
-            raise ValueError(f'Cannot access the required release for {component.name}. Check token permissions and expiration.') from None
+        except ValueError as error:
+            raise ValueError(f'{component.name}: {error}') from None
+        except (OSError, KeyError, TypeError):
+            raise ValueError(f'{component.name}: Could not read release data. Check repository access and retry.') from None
     return client
 
 
@@ -63,3 +68,20 @@ def save_token(root, token):
     finally:
         if os.path.exists(name):
             os.unlink(name)
+
+
+def migrate_legacy_token(store):
+    """Move an old settings token into the private file before removing settings copies."""
+    from manager.configuration import SETTINGS_FILES
+    legacy = [store.read(name, {}).get('github_token') for name in SETTINGS_FILES]
+    legacy = [value for value in legacy if value]
+    try:
+        current = github_token(store.root)
+    except ValueError:
+        return False
+    if not current and legacy:
+        token = legacy[0]
+        if not isinstance(token, str) or len(token) > 4096 or any(c.isspace() for c in token):
+            return False
+        save_token(store.root, token)
+    return True

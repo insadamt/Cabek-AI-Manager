@@ -44,7 +44,15 @@ class GitHub:
         try:
             return urlopen(request, timeout=timeout)
         except HTTPError as error:
-            raise ValueError(f"GitHub returned HTTP {error.code}. Check the credential and repository access.") from None
+            if error.code == 401:
+                detail = "GitHub rejected the token (HTTP 401). Replace it in Configuration."
+            elif error.code == 403:
+                detail = "GitHub denied the request (HTTP 403). Check token permissions, organization authorization and rate limits, then retry."
+            elif error.code == 404:
+                detail = "GitHub could not find the repository or release (HTTP 404). Check repository access and the published release."
+            else:
+                detail = f"GitHub returned HTTP {error.code}. Check GitHub availability and retry."
+            raise ValueError(detail) from None
         except (URLError, TimeoutError, OSError):
             raise ValueError("Cannot reach GitHub. Check the station's connection and retry.") from None
 

@@ -12,6 +12,7 @@ import time
 from urllib.request import urlopen
 from manager.installation import host_lock, installation_home, require_cleanup_finished
 from dependency_setup import prepare_environment
+from manager.credential_compatibility import supports_station_credentials
 
 
 ROOT = Path(__file__).resolve().parent
@@ -40,6 +41,9 @@ def run_manager():
     initial = {"source": str(ROOT), "python": str(ROOT / ".venv/bin/python")}
     while True:
         active = read("manager-active") or initial
+        if active["source"] != initial["source"] and not supports_station_credentials(active["source"]):
+            restore_previous(initial)
+            active = initial
         previous = active
         pending = STATE_HOME / "manager-next.json"
         candidate_update = pending.exists()
@@ -47,6 +51,9 @@ def run_manager():
             (STATE_HOME / "manager-previous.json").write_text(json.dumps(previous))
             pending.replace(STATE_HOME / "manager-active.json")
             active = read("manager-active")
+            if not supports_station_credentials(active["source"]):
+                restore_previous(previous)
+                continue
         try:
             if active["source"] != initial["source"] or active["python"] != initial["python"]:
                 prepare_environment(Path(active["source"]), Path(active["python"]))

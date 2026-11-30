@@ -6,7 +6,6 @@ Only the manager's explicitly named Compose project is controlled.
 import json
 from pathlib import Path
 import platform
-import shutil
 import socket
 
 
@@ -19,15 +18,13 @@ def preflight(runner, check_github):
             text = runner.run(command, timeout=15, quiet=True).strip()
             checks.append({"name": name, "ok": True, "detail": text})
         except (RuntimeError, OSError) as error:
-            checks.append({"name": name, "ok": False, "detail": str(error)})
+            checks.append({"name": name, "ok": False, "detail": str(error) + (". Check the Docker daemon and operator access." if name == "docker" else ". Install or repair the Docker " + name + " plugin.")})
     try:
         detail = check_github()
         checks.append({"name": "github", "ok": True, "detail": detail})
     except (ValueError, RuntimeError, OSError) as error:
         checks.append({"name": "github", "ok": False, "detail": str(error)})
     checks.append({"name": "linux", "ok": platform.system() == "Linux", "detail": platform.system()})
-    usage = shutil.disk_usage(Path.cwd())
-    checks.append({"name": "disk", "ok": usage.free > 8 * 1024**3, "detail": f"{usage.free // 1024**3} GiB available"})
     return {"ready": all(item["ok"] for item in checks), "checks": checks,
             "serial_devices": [str(path) for path in Path("/dev/serial/by-id").glob("*")]}
 

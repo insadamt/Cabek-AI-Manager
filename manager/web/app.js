@@ -17,6 +17,7 @@ let statusRequest;
 let serviceRequest;
 let submitting = false;
 let nextAction;
+let githubError = "";
 
 // Keep navigation and deep links aligned with the three station views.
 const viewSections = {
@@ -127,7 +128,7 @@ function render() {
     if (["start", "stop"].includes(action)) button.hidden = !installed;
   }
   $("#install").disabled ||= !status.github_validated || configurationGaps(configuration.saved).length > 0;
-  $("#github-state").textContent = status.github_validated ? "GitHub access validated" : "Token validation required";
+  $("#github-state").textContent = githubError || (status.github_validated ? "GitHub access validated" : "Token validation required");
   $("#github-form button").disabled = busy;
   configuration.storageLocked = installed;
   configuration.setBusy(busy || blocked);
@@ -294,12 +295,15 @@ $("#github-form").addEventListener("submit", async (event) => {
   button.disabled = true;
   try {
     await api("github", "POST", { token });
+    githubError = "";
     notice("GitHub access validated.");
     await refresh();
   } catch (error) {
+    githubError = error.message;
+    render();
     notice(error.message, true);
   } finally {
     button.disabled = false;
   }
 });
-api("github", "POST", {}).then(refresh).catch(() => {});
+api("github", "POST", {}).then(refresh).catch((error) => { githubError = error.message; render(); });

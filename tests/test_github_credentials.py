@@ -102,7 +102,6 @@ def test_install_revalidates_before_side_effects(tmp_path, monkeypatch):
     config = Configuration(store)
     config.save({"nvr_host": "192.0.2.1", "nvr_password": "test", "interior_url": "http://192.0.2.2"})
     monkeypatch.setattr("manager.orchestrator.validate_token", lambda *args: (_ for _ in ()).throw(ValueError("Expired token")))
-    monkeypatch.setattr("manager.orchestrator.preflight", lambda *args: pytest.fail("Must validate first"))
     with pytest.raises(ValueError, match="Expired"):
         Orchestrator(store, config).install(lambda message: None)
     assert not (tmp_path / "compose.json").exists()
@@ -118,3 +117,80 @@ def test_successful_token_replacement_is_private(tmp_path, monkeypatch):
         assert response.json() == {"validated": True}
         assert "synthetic-secret" not in client.get("/api/status").text
         assert github_token(tmp_path) == "synthetic-secret"
+
+
+def test_github_http_failures_give_distinct_recovery(monkeypatch):
+    def reject(request, **kwargs):
+        raise HTTPError(request.full_url, 401, 'Unauthorized', {}, None)
+    monkeypatch.setattr('manager.releases.urlopen', reject)
+    with pytest.raises(ValueError, match='rejected the token.*Replace'):
+        GitHub(CommandRunner(), 'synthetic').request('user')
+    def disconnected(request, **kwargs):
+        from urllib.error import URLError
+        raise URLError('offline')
+    monkeypatch.setattr('manager.releases.urlopen', disconnected)
+    with pytest.raises(ValueError, match='Cannot reach GitHub'):
+        GitHub(CommandRunner(), 'synthetic').request('user')
+
+
+def test_api_shows_sanitized_authentication_failure(tmp_path, monkeypatch):
+    from manager.api import create_app
+    app = create_app(tmp_path, watch_releases=False)
+    endpoint = next(route.endpoint for route in app.routes if getattr(route, 'path', '') == '/api/github')
+    monkeypatch.setattr('manager.api.validate_token', lambda *args: (_ for _ in ()).throw(ValueError('HTTP 401: synthetic-secret rejected; replace token')))
+    response = endpoint({'token': 'synthetic-secret'})
+    assert response.status_code == 400
+    assert b'HTTP 401' in response.body
+    assert b'synthetic-secret' not in response.body
+    app.state.jobs.close()
+
+
+def test_prerequisites_report_bad_credential_file_without_hiding_docker_checks(tmp_path, monkeypatch):
+    from manager.api import create_app
+    (tmp_path / '.env').write_text('CABEK_GITHUB_TOKEN=bad')
+    (tmp_path / '.env').chmod(0o644)
+    app = create_app(tmp_path, watch_releases=False)
+    monkeypatch.setattr(CommandRunner, 'run', lambda *args, **kwargs: '')
+    endpoint = next(route.endpoint for route in app.routes if getattr(route, 'path', '') == '/api/prerequisites')
+    result = endpoint()
+    checks = {check['name']: check for check in result['checks']}
+    assert '0600' in checks['github']['detail']
+    assert checks['docker']['ok']
+    assert 'Docker builds' in checks
+    app.state.jobs.close()
+
+
+def test_failed_api_token_replacement_keeps_saved_token(tmp_path, monkeypatch):
+    from manager.api import create_app
+    from manager.github_credentials import save_token
+    save_token(tmp_path, 'old-secret')
+    app = create_app(tmp_path, watch_releases=False)
+    endpoint = next(route.endpoint for route in app.routes if getattr(route, 'path', '') == '/api/github')
+    monkeypatch.setattr('manager.api.validate_token', lambda *args: (_ for _ in ()).throw(ValueError('GitHub rejected the token; replace it.')))
+    response = endpoint({'token': 'new-secret'})
+    assert response.status_code == 400
+    assert github_token(tmp_path) == 'old-secret'
+    app.state.jobs.close()
+
+
+def test_legacy_token_migrates_before_settings_are_scrubbed(tmp_path):
+    from manager.api import create_app
+    store = Store(tmp_path)
+    store.write('configuration', {'github_token': 'legacy-secret'})
+    app = create_app(tmp_path, watch_releases=False)
+    assert github_token(tmp_path) == 'legacy-secret'
+    assert 'github_token' not in store.read('configuration')
+    app.state.jobs.close()
+
+
+def test_invalid_credential_file_does_not_destroy_legacy_token(tmp_path):
+    from manager.api import create_app
+    store = Store(tmp_path)
+    store.write('configuration', {'github_token': 'legacy-secret'})
+    (tmp_path / '.env').write_text('CABEK_GITHUB_TOKEN=bad')
+    (tmp_path / '.env').chmod(0o644)
+    app = create_app(tmp_path, watch_releases=False)
+    assert store.read('configuration')['github_token'] == 'legacy-secret'
+    Configuration(store).save({'app_port': 8280})
+    assert store.read('configuration')['github_token'] == 'legacy-secret'
+    app.state.jobs.close()

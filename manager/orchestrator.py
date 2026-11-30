@@ -10,6 +10,7 @@ from manager.backups import create_backup, restore_backup
 from manager.catalog import COMPONENTS
 from manager.commands import CommandRunner
 from manager.build_resources import build_parallelism, check_build_capacity
+from manager.disk_preflight import download_capacity, data_capacity, backup_capacity
 from manager.configuration import SiteConfig, RETIRED_FIELDS, data_root
 from manager.github_credentials import github_token, validate_token
 from manager.compose import render_compose, prepare_runtime_directories
@@ -115,8 +116,10 @@ class Orchestrator:
         config.require_installation_settings()
         runner = self.create_runner(log)
         github = GitHub(runner, github_token(self.store.root))
-        validate_token(github.token, runner)
-        checks = preflight(runner, lambda: "All required GitHub releases are accessible.")
+        def check_access():
+            validate_token(github.token, runner)
+            return "All required GitHub releases are accessible."
+        checks = preflight(runner, check_access)
         if not checks['ready']:
             raise ValueError('Prerequisites failed.\n' + '\n'.join(
                 f"{item['name']}: {item['detail']}" for item in checks['checks'] if not item['ok']
@@ -135,6 +138,10 @@ class Orchestrator:
         if targets == previous and self.store.read('installed-configuration') == config.model_dump() and not needs_private_storage(self.store):
             log('Every application is at its latest published stable release.')
             return
+        if any(not (self.store.root / 'sources' / component.key / targets[component.key]['sha']).exists()
+               for component in COMPONENTS):
+            download_capacity(self.store.root)
+        data_capacity(data_root(self.store.root, config))
         for component in COMPONENTS:
             destination = self.store.root / 'sources' / component.key / targets[component.key]['sha']
             if not destination.exists():
@@ -163,6 +170,8 @@ class Orchestrator:
         committed = False
         old_compose = self.store.read('compose', {})
         legacy = bool(old_compose) and 'gateway' not in old_compose.get('services', {})
+        if (previous and not legacy) or (not previous and 'database' in old_compose.get('services', {})):
+            backup_capacity(self.store.root, data_root(self.store.root, previous_config))
         try:
             if previous and not legacy:
                 drained = True

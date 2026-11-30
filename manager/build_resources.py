@@ -4,7 +4,6 @@ Depends on Docker's reported data root, Linux memory limits, and available CPUs.
 """
 import os
 from pathlib import Path
-import shutil
 
 GIB = 1024 ** 3
 MINIMUM_FREE = 8 * GIB
@@ -36,14 +35,7 @@ def build_parallelism():
     return max(1, min(4, cpus // 2, available_memory() // (4 * GIB)))
 
 
+
 def check_build_capacity(runner, root):
-    docker_root = runner.run(['docker', 'info', '--format', '{{.DockerRootDir}}'], timeout=15, quiet=True).strip()
-    if not docker_root or not Path(docker_root).is_dir():
-        raise RuntimeError('Cannot check Docker build storage at its reported data root; verify Docker is local and accessible.')
-    for label, path, minimum in (('Manager', Path(root), MINIMUM_FREE), ('Docker', Path(docker_root), MINIMUM_FREE), ('temporary files', Path(os.environ.get('TMPDIR', '/tmp')), GIB)):
-        try:
-            free = shutil.disk_usage(path).free
-        except OSError as error:
-            raise RuntimeError(f'Cannot check {label} storage at {path}: {error}') from error
-        if free < minimum:
-            raise RuntimeError(f'Insufficient {label} storage at {path}: {free / GIB:.1f} GiB free; at least {minimum // GIB} GiB is required before building.')
+    from manager.disk_preflight import build_capacity
+    return build_capacity(runner, root)

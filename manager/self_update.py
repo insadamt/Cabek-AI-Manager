@@ -6,6 +6,7 @@ before the current manager exits, leaving the existing process usable on failure
 import sys
 from pathlib import Path
 from manager import VERSION
+from manager.credential_compatibility import supports_station_credentials
 from manager.releases import version_tuple
 
 
@@ -14,8 +15,10 @@ def prepare_manager(store, revision, runner, log):
     if source.resolve() == Path(__file__).resolve().parents[1]:
         return None
     if version_tuple(revision["tag"]) == version_tuple(VERSION):
-        # Pin the first installation to its published source archive as well.
-        return {"source": str(source), "python": sys.executable, "revision": revision}
+        # A matching version string does not establish that its source is identical.
+        return None
+    if not supports_station_credentials(source):
+        raise ValueError("Manager update does not support the saved GitHub credential format. Publish a compatible Manager release before updating.")
     environment = store.root / "manager-envs" / revision["sha"]
     python = environment / "bin/python"
     log("Preparing the manager update and its isolated dependencies.")

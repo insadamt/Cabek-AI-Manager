@@ -20,11 +20,13 @@ from pydantic import ValidationError
 
 from manager import VERSION
 from manager.backend import resume
-from manager.configuration import Configuration, SiteConfig
+from manager.configuration import Configuration, SiteConfig, data_root
 from manager.readiness import hardware_readiness
 from manager.serial_devices import needs_attachment, attach_serial
 from manager.jobs import Jobs
-from manager.github_credentials import github_token, save_token, validate_token
+from manager.github_credentials import github_token, migrate_legacy_token, save_token, validate_token
+from manager.commands import CommandRunner
+from manager.disk_preflight import backup_capacity, build_capacity, data_capacity, download_capacity
 from manager.deployment_migration import needs_private_storage
 from manager.orchestrator import Orchestrator
 from manager.storage import Store
@@ -59,7 +61,8 @@ def create_app(root=None, watch_releases=True):
     frontend_revision = digest.hexdigest()
     store = Store(root or os.getenv("CABEK_MANAGER_HOME", Path(__file__).resolve().parents[1] / ".local"))
     configuration = Configuration(store)
-    configuration.remove_legacy_github_token()
+    if migrate_legacy_token(store):
+        configuration.remove_legacy_github_token()
     operations = Orchestrator(store, configuration)
     def restart_manager():
         if store.read("manager-next", None) and os.getenv("CABEK_MANAGER_BOOTSTRAP") == "1":
@@ -79,9 +82,7 @@ def create_app(root=None, watch_releases=True):
             while True:
                 if (jobs.snapshot() or {}).get("status") != "running":
                     try:
-                        result = await asyncio.to_thread(operations.check_updates)
-                        if any(item["error"] for item in result["components"]):
-                            github_state["validated"] = False
+                        await asyncio.to_thread(operations.check_updates)
                     except Exception:
                         pass
                 await asyncio.sleep(900)
@@ -171,15 +172,19 @@ def create_app(root=None, watch_releases=True):
     def configure_github(payload: dict):
         if (jobs.snapshot() or {}).get("status") == "running":
             return JSONResponse(status_code=409, content={"error": "Wait for the current operation."})
-        token = payload.get("token") if "token" in payload else github_token(store.root)
+        token = payload.get("token", "")
         try:
-            validate_token(token, operations.create_runner())
+            if "token" not in payload:
+                token = github_token(store.root)
+            validate_token(token, CommandRunner([token] if isinstance(token, str) else []))
             if "token" in payload:
                 save_token(store.root, token)
-        except (ValueError, OSError):
+                configuration.remove_legacy_github_token()
+        except (ValueError, RuntimeError, OSError) as error:
             if "token" not in payload:
                 github_state["validated"] = False
-            return JSONResponse(status_code=400, content={"error": "GitHub validation failed. Check the token, its expiration, repository permissions, and connection."})
+            detail = CommandRunner([token] if isinstance(token, str) else []).redact(str(error))
+            return JSONResponse(status_code=400, content={"error": detail or "GitHub validation failed. Check access and retry."})
         github_state["validated"] = True
         return {"validated": True}
 
@@ -201,7 +206,27 @@ def create_app(root=None, watch_releases=True):
 
     @app.get("/api/prerequisites")
     def prerequisites():
-        return preflight(operations.create_runner(), operations.check_github_access)
+        try:
+            runner = operations.create_runner()
+        except (ValueError, OSError):
+            runner = CommandRunner()
+        result = preflight(runner, operations.check_github_access)
+        for name, check in (("Source downloads", lambda: download_capacity(store.root)),
+                            ("Station data", lambda: data_capacity(data_root(store.root, configuration.load()))),
+                            ("Docker builds", lambda: build_capacity(runner, store.root))):
+            try:
+                detail = check()
+                result["checks"].append({"name": name, "ok": True, "detail": "; ".join(detail) if isinstance(detail, list) else detail})
+            except (ValueError, RuntimeError, OSError) as error:
+                result["checks"].append({"name": name, "ok": False, "detail": str(error)})
+        if store.read("installed", {}) or "database" in store.read("compose", {}).get("services", {}):
+            try:
+                detail = backup_capacity(store.root, data_root(store.root, active_configuration()))
+                result["checks"].append({"name": "Backup", "ok": True, "detail": "; ".join(detail)})
+            except (ValueError, RuntimeError, OSError) as error:
+                result["checks"].append({"name": "Backup", "ok": False, "detail": str(error)})
+        result["ready"] = all(check["ok"] for check in result["checks"])
+        return result
 
     @app.get("/api/logs/{service}")
     def logs(service: str):

@@ -17,9 +17,9 @@ build time to one hour, and fails after five reported healthcheck failures. The
 latter is a diagnostic threshold, not proof of a particular Docker daemon cause.
 Build concurrency is capped using available memory, cgroup memory headroom and
 CPU affinity, with a maximum of four Compose operations. This does not limit
-parallel operations internal to an individual BuildKit build. Manager checks at
-least 8 GiB free on each Manager and Docker data filesystem and 1 GiB on the
-temporary filesystem before building. The thresholds are safeguards, not a
+parallel operations internal to an individual BuildKit build. Manager checks the actual source, Docker, temporary, station-data, and backup
+filesystems using the thresholds described in [GitHub authentication and storage
+preflight](github-authentication-and-storage.md). The thresholds are safeguards, not a
 prediction that a build will fit. Docker must report a locally accessible data
 root; remote or inaccessible roots fail with an explanation. No caches, images,
 containers, volumes, or station data are removed to create space.
