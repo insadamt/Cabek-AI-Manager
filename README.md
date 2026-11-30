@@ -13,6 +13,11 @@ cd Cabek-AI-Manager
 ./start.sh
 ```
 
+The launcher checks the selected Manager environment against its pinned dependencies
+on each start and repairs missing or outdated packages automatically. Repair requires
+access to the configured Python package source; retry after restoring access if it fails.
+Station configuration and data are retained.
+
 Open **http://localhost:8179**. Authenticate with `gh auth login` or provide a token
 in the interface. Import existing Cabek station settings or enter the real NVR,
 ESP32, and Shelly settings once. Then select **Install ecosystem**.

@@ -1,7 +1,7 @@
 """Keep the local manager available across its own published-release updates.
 
-Depends only on Python's standard library and the initial virtualenv. New
-manager code uses the same private installation directory and a separate venv.
+Depends on system Python and the installation lock. Each published Manager
+revision uses the same private station state with its own Python environment.
 """
 import json
 import os
@@ -10,30 +10,48 @@ import subprocess
 import sys
 import time
 from urllib.request import urlopen
+from dependency_setup import prepare_environment
 
 
 ROOT = Path(__file__).resolve().parent
-HOME = Path(os.environ.get("CABEK_MANAGER_HOME", ROOT / ".local")).resolve()
+STATE_HOME = Path(os.environ.get("CABEK_MANAGER_HOME", ROOT / ".local")).resolve()
 
 
 def read(name):
-    path = HOME / (name + ".json")
+    path = STATE_HOME / (name + ".json")
     return json.loads(path.read_text()) if path.exists() else None
 
 
 def main():
-    HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
+    prepare_launcher()
+    return run_manager()
+
+
+def prepare_launcher():
+    prepare_environment(ROOT, ROOT / ".venv/bin/python")
+
+
+def run_manager():
+    STATE_HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
     initial = {"source": str(ROOT), "python": str(ROOT / ".venv/bin/python")}
     while True:
         active = read("manager-active") or initial
         previous = active
-        pending = HOME / "manager-next.json"
+        pending = STATE_HOME / "manager-next.json"
         candidate_update = pending.exists()
         if candidate_update:
-            (HOME / "manager-previous.json").write_text(json.dumps(previous))
-            pending.replace(HOME / "manager-active.json")
+            (STATE_HOME / "manager-previous.json").write_text(json.dumps(previous))
+            pending.replace(STATE_HOME / "manager-active.json")
             active = read("manager-active")
-        environment = dict(os.environ, CABEK_MANAGER_HOME=str(HOME), CABEK_MANAGER_BOOTSTRAP="1")
+        try:
+            if active["source"] != initial["source"] or active["python"] != initial["python"]:
+                prepare_environment(Path(active["source"]), Path(active["python"]))
+        except (OSError, subprocess.CalledProcessError):
+            if not candidate_update:
+                raise
+            restore_previous(previous)
+            continue
+        environment = dict(os.environ, CABEK_MANAGER_HOME=str(STATE_HOME), CABEK_MANAGER_BOOTSTRAP="1")
         process = subprocess.Popen([active["python"], "-m", "manager", *sys.argv[1:]],
                                    cwd=active["source"], env=environment)
         if not candidate_update:
@@ -61,14 +79,7 @@ def main():
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=15)
-            (HOME / "manager-active.json").write_text(json.dumps(previous))
-            installed = read("installed") or {}
-            if previous.get("revision"):
-                installed["manager"] = previous["revision"]
-            else:
-                installed.pop("manager", None)
-            (HOME / "installed.json").write_text(json.dumps(installed))
-            print("The new manager did not become healthy. Restoring the previous manager.", flush=True)
+            restore_previous(previous)
             continue
         code = process.wait()
         if code == 42 and pending.exists():
@@ -76,5 +87,19 @@ def main():
         return code
 
 
+def restore_previous(previous):
+    (STATE_HOME / "manager-active.json").write_text(json.dumps(previous))
+    installed = read("installed") or {}
+    if previous.get("revision"):
+        installed["manager"] = previous["revision"]
+    else:
+        installed.pop("manager", None)
+    (STATE_HOME / "installed.json").write_text(json.dumps(installed))
+    print("The new manager did not become healthy. Restoring the previous manager.", flush=True)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(str(error)) from None
