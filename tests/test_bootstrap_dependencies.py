@@ -35,6 +35,7 @@ class StartupDependencyTests(unittest.TestCase):
             (state / "station-data").write_text("preserve me")
             for name in ("start.sh", "bootstrap.py", "dependency_setup.py"):
                 shutil.copy(ROOT / name, checkout / name)
+            (checkout / "system_setup.sh").write_text("provision_system() { CABEK_SYSTEM_PYTHON=python3; }\n")
             (checkout / "manager").mkdir()
             if (ROOT / "manager/installation.py").exists():
                 shutil.copy(ROOT / "manager/installation.py", checkout / "manager/installation.py")

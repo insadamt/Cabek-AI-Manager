@@ -3,7 +3,8 @@
 Install, configure, run, and update the complete Cabek station on one Ubuntu/Linux PC.
 Manager owns the Docker recipes, configuration, update gateway, and private state;
 application repositories retain their original source and startup workflows.
-Requires Python 3.11+ with venv, Docker Engine, Compose/Buildx, and GitHub access.
+On Ubuntu, startup can install missing Python 3.11+, venv, Docker Engine,
+Compose, Buildx, and GitHub CLI packages using apt.
 
 ## Start
 
@@ -12,6 +13,12 @@ git clone https://github.com/insadamt/Cabek-AI-Manager.git
 cd Cabek-AI-Manager
 ./start.sh
 ```
+
+On first launch, `./start.sh` installs missing Ubuntu packages and asks for sudo
+only when system changes are needed. A new Docker installation adds the operator
+to the `docker` group, which grants root-equivalent access. Existing Docker
+installations and their daemon settings are retained. Network access and enabled
+Ubuntu package repositories are required. See [system setup](docs/system-provisioning.md).
 
 The launcher checks the selected Manager environment against its pinned dependencies
 on each start and repairs missing or outdated packages automatically. Repair requires
