@@ -6,6 +6,7 @@
   padding: 18px 22px;
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 20px;
   align-items: center;
   margin-bottom: 16px;
@@ -34,15 +35,14 @@
 }
 .import-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
 }
 .import-actions button {
   font-size: 10px;
 }
-.import-actions details {
-  position: relative;
-}
+.import-actions details { max-width: 100%; }
 .import-actions summary {
   font-size: 10px;
   color: #888;
@@ -51,13 +51,12 @@
 }
 .import-actions input {
   width: 280px;
-  position: absolute;
-  top: 29px;
-  right: 0;
-  z-index: 1;
-  box-shadow: 0 7px 20px #0000000a;
+  max-width: 100%;
+  display: block;
+  margin-top: 8px;
 }
 fieldset {
+  min-width: 0;
   border: 0;
   border-bottom: 1px solid var(--border);
   margin: 0;
@@ -66,12 +65,7 @@ fieldset {
 legend {
   font-size: 13px;
   font-weight: 700;
-  float: left;
-  width: 100%;
   padding: 0;
-  display: flex;
-  gap: 10px;
-  align-items: center;
   margin-bottom: 8px;
 }
 .section-number {
@@ -111,10 +105,13 @@ label small {
   line-height: 1.7;
   font-size: 9px;
 }
+.field-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
 .field-required {
-  position: absolute;
-  right: 0;
-  top: 0;
   font-size: 8px;
   color: #999;
   font-weight: 400;
