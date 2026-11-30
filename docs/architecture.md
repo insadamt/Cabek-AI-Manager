@@ -47,8 +47,7 @@ Native migrations and canonical seeders precede checksum-tracked imports.
 Configuration no longer exposes profiles or per-application enable flags. The
 station form collects NVR access, channels, ESP32 device, Shelly address, ports,
 and storage locations. Existing application dotenv files are read only. Station credentials remain private
-under `.local/`. GitHub access uses the host operator’s private credential file or
-GitHub CLI login. Assistant tooling and runtime folders are ignored.
+under `.local/`. GitHub access uses the validated station token in the private installation directory. Assistant tooling and runtime folders are ignored.
 
 Application runtime and hardware readiness are independent. Camera readiness uses
 native frame availability; Shelly uses its existing status endpoint. Lighting

@@ -10,7 +10,7 @@ from manager.backups import create_backup, restore_backup
 from manager.catalog import COMPONENTS
 from manager.commands import CommandRunner
 from manager.configuration import SiteConfig, RETIRED_FIELDS, data_root
-from manager.github_credentials import github_token
+from manager.github_credentials import github_token, validate_token
 from manager.compose import render_compose, prepare_runtime_directories
 from manager.migration import quarantine_test_artifacts
 from manager.native_idle import idle_station
@@ -31,17 +31,21 @@ class Orchestrator:
     def create_runner(self, log=None):
         config = self.configuration.load()
         private = [value for values in config.native_environment.values() for name, value in values.items() if any(word in name.lower() for word in ('token', 'password', 'secret', 'key'))]
-        return CommandRunner([config.nvr_password, *private, *self.configuration.ensure_credentials().values()], log)
+        return CommandRunner([config.nvr_password, github_token(self.store.root), *private, *self.configuration.ensure_credentials().values()], log)
+
+    def check_github_access(self):
+        validate_token(github_token(self.store.root), self.create_runner())
+        return "All required GitHub releases are accessible."
 
     def check_ocr_release(self, github=None):
-        client = github or GitHub(self.create_runner(), github_token())
+        client = github or GitHub(self.create_runner(), github_token(self.store.root))
         ocr = next(component for component in COMPONENTS if component.key == "ocr")
         release = client.latest(ocr.repository)
         return f"OCR release {release['tag']} is accessible."
 
     def check_updates(self, github=None, runner=None):
         runner = runner or self.create_runner()
-        github = github or GitHub(runner, github_token())
+        github = github or GitHub(runner, github_token(self.store.root))
         installed = self.store.read('installed', {})
         components = []
         for component in COMPONENTS:
@@ -109,8 +113,9 @@ class Orchestrator:
         config = SiteConfig.model_validate(self.configuration.load().model_dump())
         config.require_installation_settings()
         runner = self.create_runner(log)
-        github = GitHub(runner, github_token())
-        checks = preflight(runner, lambda: self.check_ocr_release(github))
+        github = GitHub(runner, github_token(self.store.root))
+        validate_token(github.token, runner)
+        checks = preflight(runner, lambda: "All required GitHub releases are accessible.")
         if not checks['ready']:
             raise ValueError('Prerequisites failed.\n' + '\n'.join(
                 f"{item['name']}: {item['detail']}" for item in checks['checks'] if not item['ok']

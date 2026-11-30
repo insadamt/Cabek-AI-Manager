@@ -6,7 +6,7 @@ sudo for system changes, and the selected user's Docker context.
 
 On startup, Manager checks Python 3.11 or newer and verifies that it can create a
 virtual environment. On Ubuntu 22.04 it selects Python 3.11 when the default is
-too old; it does not replace the system Python. It checks GitHub CLI, Docker,
+too old; it does not replace the system Python. It checks Docker,
 Compose V2 and Buildx, then installs only missing Ubuntu packages. Apt removal
 and upgrades of already installed packages are disabled. A conflicting package or
 unavailable repository causes installation to stop with apt's error; resolve the
@@ -18,8 +18,7 @@ root-equivalent access.** If group activation is unavailable, sign out and back 
 Manager does not alter group membership or daemon configuration for an existing
 Docker installation. If an existing Docker daemon is inaccessible, use Manager's
 requirements check to diagnose the selected context and permissions. Installing
-GitHub CLI does not authenticate it: run `gh auth login` or configure the host
-credential described in the README.
+Configure and validate the station GitHub token in the Manager interface.
 
 An interrupted package or Docker group setup can be retried with `./start.sh`.
 The launcher retains existing station data, containers, images, volumes, Docker
@@ -37,7 +36,7 @@ systemd, or Docker on a real Ubuntu installation.
 - [ ] On a disposable fresh Ubuntu station with an administrator account, run
       `./start.sh`; confirm the sudo prompt, packages, and Manager startup.
 - [ ] Confirm `docker info`, `docker compose version`, `docker buildx version`,
-      and `gh --version` work as the operator; sign in to GitHub separately.
+      work as the operator; validate the GitHub token in Manager.
 - [ ] Run `./start.sh` again and verify no package installation or sudo prompt.
 - [ ] Interrupt installation, restore connectivity, and retry.
 - [ ] On a separate system with an existing Docker installation, verify its

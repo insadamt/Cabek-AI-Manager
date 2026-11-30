@@ -57,6 +57,7 @@ def test_rootless_render_uses_namespace_root_for_host_writable_services(tmp_path
 
 
 def test_first_install_removes_stale_containers_before_starting_database(tmp_path, monkeypatch):
+    monkeypatch.setattr('manager.orchestrator.validate_token', lambda *args: None)
     store = Store(tmp_path)
     configuration = Configuration(store)
     configuration.save({"nvr_host": "192.0.2.1", "nvr_password": "test-password",

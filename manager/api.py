@@ -22,6 +22,7 @@ from manager.configuration import Configuration, SiteConfig
 from manager.readiness import hardware_readiness
 from manager.serial_devices import needs_attachment, attach_serial
 from manager.jobs import Jobs
+from manager.github_credentials import github_token, save_token, validate_token
 from manager.deployment_migration import needs_private_storage
 from manager.orchestrator import Orchestrator
 from manager.storage import Store
@@ -38,6 +39,7 @@ def create_app(root=None, watch_releases=True):
             # Commit job completion before the browser reconnects to the new manager process.
             Timer(3, lambda: os._exit(42)).start()
     jobs = Jobs(store, on_complete=restart_manager)
+    github_state = {"validated": False}
 
     def active_configuration():
         # Saved settings take effect after deployment; existing services still use their installed ports.
@@ -50,7 +52,9 @@ def create_app(root=None, watch_releases=True):
             while True:
                 if (jobs.snapshot() or {}).get("status") != "running":
                     try:
-                        await asyncio.to_thread(operations.check_updates)
+                        result = await asyncio.to_thread(operations.check_updates)
+                        if any(item["error"] for item in result["components"]):
+                            github_state["validated"] = False
                     except Exception:
                         pass
                 await asyncio.sleep(900)
@@ -133,10 +137,26 @@ def create_app(root=None, watch_releases=True):
             raise ValueError("Wait for the current operation before importing configuration.")
         return configuration.import_existing(payload.get("directory") or None)
 
+    @app.post("/api/github")
+    def configure_github(payload: dict):
+        if (jobs.snapshot() or {}).get("status") == "running":
+            return JSONResponse(status_code=409, content={"error": "Wait for the current operation."})
+        token = payload.get("token") if "token" in payload else github_token(store.root)
+        try:
+            validate_token(token, operations.create_runner())
+            if "token" in payload:
+                save_token(store.root, token)
+        except (ValueError, OSError):
+            if "token" not in payload:
+                github_state["validated"] = False
+            return JSONResponse(status_code=400, content={"error": "GitHub validation failed. Check the token, its expiration, repository permissions, and connection."})
+        github_state["validated"] = True
+        return {"validated": True}
+
     @app.get("/api/status")
     def status():
         config = active_configuration()
-        return {"version": VERSION, "installed": store.read("installed", {}),
+        return {"version": VERSION, "github_validated": github_state["validated"], "installed": store.read("installed", {}),
                 "updates": store.read("updates", {"components": [], "updates_available": False}),
                 "job": jobs.snapshot(), "application_url": f"http://localhost:{config.app_port}",
                 "recovery_required": bool(store.read("transaction", None)),
@@ -151,7 +171,7 @@ def create_app(root=None, watch_releases=True):
 
     @app.get("/api/prerequisites")
     def prerequisites():
-        return preflight(operations.create_runner(), operations.check_ocr_release)
+        return preflight(operations.create_runner(), operations.check_github_access)
 
     @app.get("/api/logs/{service}")
     def logs(service: str):
@@ -173,6 +193,8 @@ def create_app(root=None, watch_releases=True):
 
     @app.post("/api/install")
     def install():
+        if not github_state["validated"]:
+            raise ValueError("Validate the station GitHub token before installation.")
         return jobs.submit("Install ecosystem", operations.install)
 
     @app.post("/api/update-all")

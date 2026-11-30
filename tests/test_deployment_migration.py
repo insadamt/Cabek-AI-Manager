@@ -25,6 +25,7 @@ def test_older_native_versions_do_not_require_unsupported_mounts(tmp_path):
 
 
 def test_explicit_apply_does_not_skip_missing_mounts_when_releases_are_current(tmp_path,monkeypatch):
+    monkeypatch.setattr('manager.orchestrator.validate_token', lambda *args: None)
     import pytest
     from manager.catalog import COMPONENTS
     from manager.configuration import Configuration

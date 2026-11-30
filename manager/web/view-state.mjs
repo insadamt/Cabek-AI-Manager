@@ -96,6 +96,8 @@ export function stationAction(status, config, services, dirty = false) {
     };
   const installed = Object.keys(status.installed).length > 0;
   const gaps = configurationGaps(config);
+  if (!installed && status.github_validated === false)
+    return { title: "Validate GitHub access", text: "Add the station token to continue.", label: "Configure GitHub", kind: "github" };
   if (!installed && gaps.length)
     return {
       title: "Complete station setup",

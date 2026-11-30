@@ -8,8 +8,8 @@ Stop the Manager process or service. From the checkout, use the same operator ac
 
 | Command | Removes | Keeps |
 | --- | --- | --- |
-| `./start.sh --reset` | Station containers, verified networks and volumes, eligible Cabek images, settings, managed data, local backups, and downloaded source and Manager revisions. | Checkout, launcher Python environment, and GitHub sign-in. |
-| `./start.sh --uninstall` | The reset targets and the checkout's launcher Python environment. | Checkout and GitHub sign-in. |
+| `./start.sh --reset` | Station containers, verified networks and volumes, eligible Cabek images, settings, managed data, local backups, and downloaded source and Manager revisions. | Checkout, launcher Python environment, and station GitHub token. |
+| `./start.sh --uninstall` | The reset targets and the checkout's launcher Python environment. | Checkout and station GitHub token. |
 
 The confirmation is `RESET <project>` or `UNINSTALL <project>`. Both commands stop at the preview or fail closed when they cannot verify ownership. After a confirmed failure, rerun the same command. A pending cleanup blocks normal startup until it is finished.
 
@@ -17,7 +17,7 @@ Cleanup removes only the recorded Cabek project and the Manager-owned paths asso
 
 ## GitHub setup and upgrade
 
-Manager reads `CABEK_GITHUB_TOKEN` from the operator-owned mode-`0600` `~/.config/cabek-ai-manager/.env` or the equivalent under `XDG_CONFIG_HOME`. With no file, Manager uses the operator’s `gh auth login`. **Check requirements** checks access to the published OCR release. The settings API rejects GitHub tokens. New backups and restored settings exclude the retired field. Older backups remain intact, so revoke an old token after validating its replacement.
+Manager validates a station PAT through Configuration and stores it in the owner-only `.local/.env` (or `$CABEK_MANAGER_HOME/.env`). It authenticates the account and checks every managed stable release and source archive. Installation repeats validation before deployment; replace expired or revoked tokens through the same form. A failed replacement preserves the previous token. Manager updates retain the installation directory, and reset and uninstall retain the token. Delete `.local/.env` manually to remove it. Settings and new backups exclude the token; older backups may contain retired tokens. GitHub CLI is not required.
 
 The private [OCR fork v0.1.2 release](https://github.com/insadamt/Cabek-AI-OCR/releases/tag/v0.1.2) is published at `fcba4bc3ffb98ca340d4d8da59ada00195e863dc`, matching the CDMA release commit. An authenticated HEAD request verified that GitHub serves the source archive. The unchanged commit SHA preserves compatibility with existing OCR source caches.
 
@@ -34,7 +34,7 @@ The private [OCR fork v0.1.2 release](https://github.com/insadamt/Cabek-AI-OCR/r
 - [ ] Confirm reset removes local backups, database data, dossiers, settings, and cached source archives. Relaunch Manager and complete a fresh Cabek install.
 - [ ] Confirm uninstall removes the launcher environment while keeping the checkout and host GitHub configuration.
 - [ ] With a custom storage location, verify an unrelated file and an external dataset survive. Retry after an interrupted cleanup and try the command with an unavailable Docker engine.
-- [ ] Verify the operator's GitHub credential can read all managed releases. Check that the OCR fork resolves to the expected SHA, the UI has no token field, and the token does not appear in logs or new backups.
+- [ ] Verify the operator's GitHub credential can read all managed releases. Check that the OCR fork resolves to the expected SHA, the UI never displays the saved token, and the token does not appear in logs or new backups.
 - [ ] Verify all nine services after reinstall and check station hardware separately.
 
 Suggested commit messages:

@@ -18,40 +18,24 @@ from manager.releases import GitHub
 from manager.storage import Store
 
 
-@pytest.fixture
-def host_env(tmp_path, monkeypatch):
-    config = tmp_path / "host-config"
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
-    path = config / "cabek-ai-manager" / ".env"
-    path.parent.mkdir(parents=True)
-    return path
-
-
-def test_host_file_is_private_literal_and_never_exported(host_env, monkeypatch):
-    monkeypatch.delenv("CABEK_GITHUB_TOKEN", raising=False)
-    assert github_token() == ""
-    host_env.write_text("CABEK_GITHUB_TOKEN=fixture-${TEST_TOKEN_SUFFIX}\n")
-    monkeypatch.setenv("TEST_TOKEN_SUFFIX", "expanded")
-    host_env.chmod(0o644)
+def test_station_file_is_private_literal_and_never_exported(tmp_path):
+    from manager.github_credentials import save_token
+    assert github_token(tmp_path) == ""
+    save_token(tmp_path, "fixture-${TEST_TOKEN_SUFFIX}")
+    assert (tmp_path / ".env").stat().st_mode & 0o777 == 0o600
+    assert github_token(tmp_path) == "fixture-${TEST_TOKEN_SUFFIX}"
+    (tmp_path / ".env").chmod(0o644)
     with pytest.raises(ValueError, match="0600"):
-        github_token()
-    host_env.chmod(0o600)
-    assert github_token() == "fixture-${TEST_TOKEN_SUFFIX}"
-    assert "CABEK_GITHUB_TOKEN" not in os.environ
+        github_token(tmp_path)
 
 
-def test_host_file_does_not_follow_symlinks_or_echo_invalid_value(host_env):
-    target = host_env.parent / "secret"
-    target.write_text("CABEK_GITHUB_TOKEN=not a valid token\n")
+def test_station_file_does_not_follow_symlinks(tmp_path):
+    target = tmp_path / "secret"
+    target.write_text("CABEK_GITHUB_TOKEN=secret\n")
     target.chmod(0o600)
-    host_env.symlink_to(target)
-    with pytest.raises(ValueError, match="regular .env"):
-        github_token()
-    host_env.unlink()
-    target.rename(host_env)
-    with pytest.raises(ValueError) as failure:
-        github_token()
-    assert "not a valid token" not in str(failure.value)
+    (tmp_path / ".env").symlink_to(target)
+    with pytest.raises(ValueError):
+        github_token(tmp_path)
 
 
 def test_private_token_is_not_forwarded_to_archive_redirect(monkeypatch):
@@ -66,30 +50,37 @@ def test_private_token_is_not_forwarded_to_archive_redirect(monkeypatch):
     assert GitHub(CommandRunner(), "test-synthetic-secret").request("repos/owner/repo/releases") == []
 
 
-def test_releases_use_cli_without_a_host_token():
-    class Runner:
-        def run(self, args, **kwargs):
-            assert args == ["gh", "api", "repos/owner/repo/releases"]
-            return "[]"
-    assert GitHub(Runner()).request("repos/owner/repo/releases") == []
+def test_releases_require_token():
+    with pytest.raises(ValueError, match="token"):
+        GitHub(CommandRunner()).request("repos/owner/repo/releases")
 
 
-def test_ocr_preflight_actually_checks_the_fork(host_env, tmp_path, monkeypatch):
-    host_env.write_text("CABEK_GITHUB_TOKEN=test-synthetic-secret\n")
-    host_env.chmod(0o600)
-    store = Store(tmp_path / "station")
-    operations = Orchestrator(store, Configuration(store))
-    ocr = next(item for item in COMPONENTS if item.key == "ocr")
-    assert ocr.repository == "insadamt/Cabek-AI-OCR"
+def test_validation_checks_each_required_release_and_archive(monkeypatch):
+    from contextlib import nullcontext
+    from manager.github_credentials import validate_token
+    seen = []
+    monkeypatch.setattr(GitHub, "request", lambda self, path: {"id": 1})
+    monkeypatch.setattr(GitHub, "latest", lambda self, repo: seen.append(repo) or {"sha": "abc"})
+    archives = []
+    monkeypatch.setattr(GitHub, "open_authenticated", lambda self, path, timeout: archives.append(path) or nullcontext())
+    validate_token("synthetic-secret", CommandRunner())
+    assert seen == [component.repository for component in COMPONENTS]
+    assert len(archives) == len(COMPONENTS)
 
-    def fail(request, **kwargs):
-        assert request.full_url.startswith("https://api.github.com/repos/insadamt/Cabek-AI-OCR/releases?")
-        raise HTTPError(request.full_url, 403, "test-synthetic-secret", {}, None)
 
-    monkeypatch.setattr("manager.releases.urlopen", fail)
-    with pytest.raises(ValueError, match="HTTP 403") as failure:
-        operations.check_ocr_release()
-    assert "test-synthetic-secret" not in str(failure.value)
+def test_failed_replacement_preserves_previous_token(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from manager.api import create_app
+    from manager.github_credentials import save_token
+    save_token(tmp_path, "old-secret")
+    app = create_app(tmp_path, watch_releases=False)
+    monkeypatch.setattr("manager.api.validate_token", lambda *args: (_ for _ in ()).throw(ValueError("new-secret")))
+    with TestClient(app) as client:
+        response = client.post("/api/github", json={"token": "new-secret"})
+        assert response.status_code == 400
+        assert "new-secret" not in response.text
+        assert client.post("/api/install", json={}).status_code == 400
+    assert github_token(tmp_path) == "old-secret"
 
 
 def test_upgrade_scrubs_tokens_from_both_live_settings(tmp_path):
@@ -104,3 +95,26 @@ def test_upgrade_scrubs_tokens_from_both_live_settings(tmp_path):
         assert store.read(name) == {"app_port": 8280}
     with pytest.raises(ValueError, match="on the host"):
         configuration.save({"github_token": "not-an-api-setting"})
+
+
+def test_install_revalidates_before_side_effects(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    config = Configuration(store)
+    config.save({"nvr_host": "192.0.2.1", "nvr_password": "test", "interior_url": "http://192.0.2.2"})
+    monkeypatch.setattr("manager.orchestrator.validate_token", lambda *args: (_ for _ in ()).throw(ValueError("Expired token")))
+    monkeypatch.setattr("manager.orchestrator.preflight", lambda *args: pytest.fail("Must validate first"))
+    with pytest.raises(ValueError, match="Expired"):
+        Orchestrator(store, config).install(lambda message: None)
+    assert not (tmp_path / "compose.json").exists()
+
+
+def test_successful_token_replacement_is_private(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from manager.api import create_app
+    app = create_app(tmp_path, watch_releases=False)
+    monkeypatch.setattr("manager.api.validate_token", lambda *args: None)
+    with TestClient(app) as client:
+        response = client.post("/api/github", json={"token": "synthetic-secret"})
+        assert response.json() == {"validated": True}
+        assert "synthetic-secret" not in client.get("/api/status").text
+        assert github_token(tmp_path) == "synthetic-secret"

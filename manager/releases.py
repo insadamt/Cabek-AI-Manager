@@ -1,6 +1,6 @@
 """Resolve published stable GitHub releases and download their exact source revision.
 
-Depends on a read-capable GitHub token or an authenticated gh CLI. Ordinary tags,
+Depends on a read-capable GitHub token. Ordinary tags,
 drafts, and prereleases never become installation candidates.
 """
 import json
@@ -50,19 +50,7 @@ class GitHub:
 
     def request(self, path):
         if not self.token:
-            try:
-                return json.loads(self.runner.run(["gh", "api", path], timeout=45, quiet=True))
-            except FileNotFoundError:
-                raise ValueError("Install GitHub CLI and run gh auth login, or configure a host token.") from None
-            except RuntimeError as error:
-                detail = str(error)
-                if "HTTP 401" in detail or "gh auth login" in detail:
-                    message = "Sign in with gh auth login, or configure a host token."
-                elif "HTTP 403" in detail or "HTTP 404" in detail:
-                    message = "GitHub denied repository access. Check that your CLI login can read this repository."
-                else:
-                    message = "GitHub CLI could not complete the request. Check connectivity and GitHub sign-in."
-                raise ValueError(message) from None
+            raise ValueError("Configure a GitHub token in station setup.")
         with self.open_authenticated(path, timeout=30) as response:
             return json.load(response)
 
@@ -90,13 +78,10 @@ class GitHub:
         with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
             archive = Path(temporary) / "source.tar.gz"
             path = f"repos/{repository}/tarball/{revision}"
-            if self.token:
-                with self.open_authenticated(path, timeout=120) as response, archive.open("wb") as stream:
-                    shutil.copyfileobj(response, stream)
-            else:
-                # gh handles private archive redirects without writing authentication to disk.
-                self.runner.run(["gh", "api", path], timeout=900, quiet=True, output_path=archive,
-                                progress_label="Downloading " + repository)
+            if not self.token:
+                raise ValueError("Configure a GitHub token in station setup.")
+            with self.open_authenticated(path, timeout=120) as response, archive.open("wb") as stream:
+                shutil.copyfileobj(response, stream)
             extracted = Path(temporary) / "extracted"
             with tarfile.open(archive) as bundle:
                 bundle.extractall(extracted, filter="data")

@@ -121,7 +121,9 @@ function render() {
       (configuration.dirty && ["install", "update-all"].includes(action));
     if (["start", "stop"].includes(action)) button.hidden = !installed;
   }
-  $("#install").disabled ||= configurationGaps(configuration.saved).length > 0;
+  $("#install").disabled ||= !status.github_validated || configurationGaps(configuration.saved).length > 0;
+  $("#github-state").textContent = status.github_validated ? "GitHub access validated" : "Token validation required";
+  $("#github-form button").disabled = busy;
   configuration.storageLocked = installed;
   configuration.setBusy(busy || blocked);
   renderApplications(status, services);
@@ -130,6 +132,11 @@ function render() {
 }
 async function perform(action) {
   if (submitting || lastStatus?.job?.status === "running") return;
+  if (action === "install" && !lastStatus?.github_validated) {
+    navigateTo("configuration");
+    $("#github-token").focus();
+    return;
+  }
   if (configuration.dirty && ["install", "update-all"].includes(action)) {
     configuration.focus();
     return;
@@ -211,7 +218,8 @@ async function showLogs(service) {
 }
 $("#next-action").addEventListener("click", () => {
   const action = nextAction;
-  if (action.kind === "configuration") configuration.focus(action.field);
+  if (action.kind === "github") { navigateTo("configuration"); $("#github-token").focus(); }
+  else if (action.kind === "configuration") configuration.focus(action.field);
   else if (
     ["activity", "applications", "hardware", "services"].includes(action.kind)
   ) {
@@ -260,3 +268,22 @@ for (const [id, apply] of [['validate-dossier-import', false], ['apply-dossier-i
     } catch (error) { notice(error.message, true); }
   });
 }
+
+$("#github-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("#github-token");
+  const token = input.value;
+  input.value = "";
+  const button = $("#github-form button");
+  button.disabled = true;
+  try {
+    await api("github", "POST", { token });
+    notice("GitHub access validated.");
+    await refresh();
+  } catch (error) {
+    notice(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+api("github", "POST", {}).then(refresh).catch(() => {});

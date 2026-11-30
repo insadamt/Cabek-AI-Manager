@@ -39,7 +39,6 @@ provision_system() {
         version=$("$python" -c 'import sys; print("%s.%s" % sys.version_info[:2])')
         packages+=("python${version}-venv")
     fi
-    command -v gh >/dev/null 2>&1 || packages+=(gh)
     if ! command -v docker >/dev/null 2>&1; then
         packages+=(docker.io docker-compose-v2 docker-buildx)
         fresh_docker=1
@@ -73,7 +72,7 @@ provision_system() {
     fi
     python=$(find_python) || { printf 'Python 3.11 or newer is unavailable after installation.\n' >&2; return 1; }
     (( venv_ok )) || venv_works "$python" || { printf 'Python venv is unavailable for %s. Check its Ubuntu package.\n' "$python" >&2; return 1; }
-    for package in gh docker; do
+    for package in docker; do
         command -v "$package" >/dev/null 2>&1 || { printf '%s is unavailable after installation.\n' "$package" >&2; return 1; }
     done
     docker compose version >/dev/null || return 1

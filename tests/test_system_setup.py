@@ -78,7 +78,7 @@ if [[ $# -gt 1 && -e "$TEST_STATE/member" ]] || [[ $# -eq 1 && -e "$TEST_STATE/a
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("STARTED", result.stdout)
         log = (self.state / "log").read_text()
-        self.assertIn("python3.11 python3.11-venv gh docker.io docker-compose-v2 docker-buildx", log)
+        self.assertIn("python3.11 python3.11-venv docker.io docker-compose-v2 docker-buildx", log)
         self.assertIn("--no-remove --no-upgrade", log)
         self.assertIn("usermod -aG docker operator", log)
         result = self.start()

@@ -4,7 +4,7 @@ Install, configure, run, and update the complete Cabek station on one Ubuntu/Lin
 Manager owns the Docker recipes, configuration, update gateway, and private state;
 application repositories retain their original source and startup workflows.
 On Ubuntu, startup can install missing Python 3.11+, venv, Docker Engine,
-Compose, Buildx, and GitHub CLI packages using apt.
+Compose and Buildx packages using apt.
 
 ## Start
 
@@ -49,14 +49,21 @@ to retain it.
 
 ## GitHub access
 
-Run `gh auth login` as the user who runs Manager. To use a personal access token,
-create `~/.config/cabek-ai-manager/.env` (under `$XDG_CONFIG_HOME` if set) and use
-a local editor to add `CABEK_GITHUB_TOKEN=<your token>`. Keep the directory private
-and the file owned by the operator with mode `0600`. Grant repository contents read
-access to the managed private repositories, including the
-[OCR fork](https://github.com/insadamt/Cabek-AI-OCR). Use **Check requirements** to
-verify access. When upgrading from the old token field, revoke the old token after
-the new credential works. Historical backups may still contain the revoked token.
+In **Configuration**, enter the station's GitHub personal access token and select
+**Validate and save token**. Grant the token read access to the contents and releases
+of every repository listed in `manager/catalog.py`, including Manager itself.
+Manager authenticates the token and checks each published stable release and source
+archive before saving it. Installation is blocked until validation succeeds and
+checks access again before deployment. Expired, revoked, or underprivileged tokens
+must be replaced using the same form. A failed replacement leaves the previous token
+untouched. Connection failures also require a successful retry.
+
+Manager stores the token in `.local/.env` (or `$CABEK_MANAGER_HOME/.env`) with mode
+`0600`; it stays outside application settings and backups and survives Manager
+updates, reset, and uninstall. Only the station operator should have access to this
+directory. Remove `.local/.env` manually if you want to delete the saved token. GitHub CLI is not required.
+Historical backups from older versions may contain retired credentials; revoke them
+after validating their replacements.
 
 ## Reset or uninstall
 
