@@ -9,6 +9,7 @@ import {
   renderActivity,
 } from "./rendering.mjs";
 const $ = (selector) => document.querySelector(selector);
+const frontendRevision = document.querySelector('meta[name="frontend-revision"]').content;
 let lastStatus;
 let services;
 let lastJob;
@@ -70,6 +71,10 @@ function notice(message, error = false) {
   $("#notice").hidden = !message;
   $("#notice").classList.toggle("error", error);
   $("#notice").setAttribute("role", error ? "alert" : "status");
+}
+function reportInterfaceError(error) {
+  console.error("Manager interface error:", error);
+  notice(`Manager interface error: ${error.message}`, true);
 }
 const configuration = new StationConfiguration({
   api,
@@ -159,7 +164,16 @@ function refresh() {
   if (statusRequest) return statusRequest;
   statusRequest = (async () => {
     try {
-      lastStatus = await api("status");
+      try {
+        lastStatus = await api("status");
+      } catch (error) {
+        notice(`Cannot reach the Manager. Retrying automatically. ${error.message}`, true);
+        return;
+      }
+      if (lastStatus.frontend_revision && lastStatus.frontend_revision !== frontendRevision) {
+        location.reload();
+        return;
+      }
       render();
       const job = lastStatus.job;
       if (job && lastJob !== `${job.id}:${job.status}`) {
@@ -175,10 +189,7 @@ function refresh() {
         lastJob = `${job.id}:${job.status}`;
       }
     } catch (error) {
-      notice(
-        `Cannot reach the Manager. Retrying automatically. ${error.message}`,
-        true,
-      );
+      reportInterfaceError(error);
     } finally {
       statusRequest = undefined;
     }
@@ -190,7 +201,12 @@ function refreshServices() {
   $("#refresh-services").disabled = true;
   serviceRequest = (async () => {
     try {
-      services = await api("services");
+      try {
+        services = await api("services");
+      } catch (error) {
+        $("#status-updated").textContent = `Status unavailable: ${error.message}`;
+        return;
+      }
       renderHardware(services, (field) => configuration.focus(field));
       renderDiagnostics(services, showLogs);
       render();
@@ -198,7 +214,7 @@ function refreshServices() {
         services.error ||
         `Runtime checked at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Hardware is reported separately below.`;
     } catch (error) {
-      $("#status-updated").textContent = `Status unavailable: ${error.message}`;
+      reportInterfaceError(error);
     } finally {
       serviceRequest = undefined;
       $("#refresh-services").disabled = false;

@@ -5,6 +5,7 @@ Depends on TestClient and isolated state; no Docker commands or browser automati
 from fastapi.testclient import TestClient
 import pytest
 import time
+from pathlib import Path
 
 from manager.api import create_app
 from manager.configuration import SiteConfig
@@ -22,6 +23,64 @@ def test_serves_setup_and_health(client):
     assert "Cabek AI Manager" in client.get("/").text
     assert client.get("/api/health").json()["status"] == "ok"
     assert client.get("/app.js").status_code == 200
+
+
+def test_frontend_assets_are_not_cached_and_match_status(client):
+    import re
+    page = client.get("/")
+    revision = re.search(r'name="frontend-revision" content="([0-9a-f]{64})"', page.text).group(1)
+    assert revision == client.get("/api/status").json()["frontend_revision"]
+    assert f'/app.js?v={revision}' in page.text
+    assert f'/style.css?v={revision}' in page.text
+    assert f'./view-state.mjs?v={revision}' in client.get("/app.js").text
+    assert f'./theme.css?v={revision}' in client.get("/style.css").text
+    for path in ("/", "/index.html", "/app.js", "/view-state.mjs", "/style.css", "/theme.css", "/brand/cabek-ai.png", "/api/status"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+
+
+def test_frontend_revision_changes_with_assets(tmp_path, monkeypatch):
+    import shutil
+    import manager.api
+    source = tmp_path / "source" / "manager"
+    source.mkdir(parents=True)
+    shutil.copytree(Path(manager.api.__file__).parent / "web", source / "web")
+    monkeypatch.setattr(manager.api, "__file__", str(source / "api.py"))
+    with TestClient(create_app(tmp_path / "first", watch_releases=False)) as client:
+        before = client.get("/api/status").json()["frontend_revision"]
+    with (source / "web" / "rendering.mjs").open("a") as asset:
+        asset.write("\n// Updated asset\n")
+    with TestClient(create_app(tmp_path / "second", watch_releases=False)) as client:
+        after = client.get("/api/status").json()["frontend_revision"]
+        assert before != after
+        assert after in client.get("/").text
+
+
+def test_static_frontend_selectors_exist_in_html():
+    import re
+    from html.parser import HTMLParser
+
+    class Elements(HTMLParser):
+        ids = set()
+        classes = set()
+
+        def handle_starttag(self, tag, attributes):
+            values = dict(attributes)
+            if "id" in values:
+                self.ids.add(values["id"])
+            self.classes.update(values.get("class", "").split())
+
+    web = Path(__file__).resolve().parents[1] / "manager" / "web"
+    elements = Elements()
+    elements.feed((web / "index.html").read_text())
+    selectors = set()
+    for filename in ("app.js", "configuration.mjs", "rendering.mjs"):
+        source = (web / filename).read_text()
+        selectors.update(re.findall(r'''(?:\$|querySelector)\(\s*["']([#.][\w-]+)["']\s*\)''', source))
+    selectors.update((".page-heading", ".overview-grid", "#applications", "#connections", "#configuration", "#activity"))
+    missing = sorted(selector for selector in selectors if selector[1:] not in (elements.ids if selector[0] == "#" else elements.classes))
+    assert not missing, f"Frontend selectors missing from HTML: {missing}"
 
 
 def test_saving_configuration_does_not_echo_secrets(client):

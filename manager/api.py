@@ -5,14 +5,16 @@ and same-origin JSON actions can control Docker or change site settings.
 """
 from contextlib import asynccontextmanager
 import asyncio
+import hashlib
 import os
+import re
 from threading import Timer
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
@@ -29,7 +31,32 @@ from manager.storage import Store
 from manager.system import compose_command, preflight, service_status
 
 
+class FrontendFiles(StaticFiles):
+    """Version relative module and stylesheet imports as a single asset set."""
+
+    def __init__(self, directory, revision):
+        super().__init__(directory=directory, html=True)
+        self.revision = revision
+
+    async def get_response(self, path, scope):
+        full_path, stat_result = self.lookup_path(path)
+        if stat_result and Path(full_path).suffix in (".js", ".mjs", ".css") and scope["method"] in ("GET", "HEAD"):
+            content = Path(full_path).read_text(encoding="utf-8")
+            content = re.sub(r'''(["'])(\./[^"']+\.(?:mjs|js|css))\1''',
+                             lambda match: f'{match[1]}{match[2]}?v={self.revision}{match[1]}', content)
+            media_type = "text/css" if path.endswith(".css") else "text/javascript"
+            return Response(content if scope["method"] == "GET" else "", media_type=media_type)
+        return await super().get_response(path, scope)
+
+
 def create_app(root=None, watch_releases=True):
+    web_root = Path(__file__).resolve().parent / "web"
+    digest = hashlib.sha256()
+    for path in sorted(web_root.rglob("*")):
+        if path.is_file():
+            digest.update(str(path.relative_to(web_root)).encode())
+            digest.update(path.read_bytes())
+    frontend_revision = digest.hexdigest()
     store = Store(root or os.getenv("CABEK_MANAGER_HOME", Path(__file__).resolve().parents[1] / ".local"))
     configuration = Configuration(store)
     configuration.remove_legacy_github_token()
@@ -101,7 +128,10 @@ def create_app(root=None, watch_releases=True):
                 return JSONResponse(status_code=403, content={"error": "Use the local manager interface."})
             if request.headers.get("content-type", "").split(";")[0] != "application/json":
                 return JSONResponse(status_code=415, content={"error": "Send a JSON request."})
-        return await call_next(request)
+        response = await call_next(request)
+        if request.method in ("GET", "HEAD"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.exception_handler(ValueError)
     async def validation_error(request, error):
@@ -156,7 +186,7 @@ def create_app(root=None, watch_releases=True):
     @app.get("/api/status")
     def status():
         config = active_configuration()
-        return {"version": VERSION, "github_validated": github_state["validated"], "installed": store.read("installed", {}),
+        return {"version": VERSION, "frontend_revision": frontend_revision, "github_validated": github_state["validated"], "installed": store.read("installed", {}),
                 "updates": store.read("updates", {"components": [], "updates_available": False}),
                 "job": jobs.snapshot(), "application_url": f"http://localhost:{config.app_port}",
                 "recovery_required": bool(store.read("transaction", None)),
@@ -235,5 +265,10 @@ def create_app(root=None, watch_releases=True):
         return jobs.submit('Import local dossiers' if apply else 'Validate local dossiers',
             lambda log: import_dossiers(store, operations.create_runner(log), source, apply, log, payload.get('ids')))
 
-    app.mount("/", StaticFiles(directory=Path(__file__).resolve().parent / "web", html=True), name="interface")
+    @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
+    @app.api_route("/index.html", methods=["GET", "HEAD"], response_class=HTMLResponse)
+    def interface():
+        return (web_root / "index.html").read_text(encoding="utf-8").replace("__FRONTEND_REVISION__", frontend_revision)
+
+    app.mount("/", FrontendFiles(directory=web_root, revision=frontend_revision), name="interface")
     return app
