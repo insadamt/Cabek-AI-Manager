@@ -9,6 +9,7 @@ import os
 import shlex
 from pathlib import Path
 from manager.configuration import data_root
+from manager.installation import OWNERSHIP_LABEL, installation_id
 
 
 def escape_compose_literals(value):
@@ -42,6 +43,7 @@ def python_health(code):
 def render_compose(root, config, credentials, revisions, *, rootless=False):
     root = Path(root).resolve()
     data = data_root(root, config)
+    owner = {OWNERSHIP_LABEL: installation_id(root)}
     manager_source = root / 'sources/manager' / revisions['manager']['sha']
     recipes = manager_source / 'deploy'
     digest = hashlib.sha256()
@@ -58,7 +60,7 @@ def render_compose(root, config, credentials, revisions, *, rootless=False):
         context = source(key) if key != 'gateway' else str(manager_source)
         recipe = key if key != 'autoestimate' else 'autoestimate'
         build = {'context': context, 'dockerfile': str(recipes / recipe / 'Dockerfile'),
-                 'additional_contexts': {'deployment': str(recipes)}}
+                 'additional_contexts': {'deployment': str(recipes)}, 'labels': owner}
         if target:
             build['target'] = target
         parameters = {'app_port': config.app_port} if key == 'frontend' else {}
@@ -147,4 +149,4 @@ def render_compose(root, config, credentials, revisions, *, rootless=False):
             managed = services[component].get('environment', {})
             services[component]['environment'] = {**{key: value for key, value in values.items() if key not in protected}, **managed}
     return escape_compose_literals({'name': 'cabek-ai-manager', 'services': services,
-                                   'volumes': {'pricing_database': {}}, 'networks': {'default': {}}})
+                                   'volumes': {'pricing_database': {'labels': owner}}, 'networks': {'default': {'labels': owner}}})

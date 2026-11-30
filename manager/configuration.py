@@ -9,15 +9,19 @@ import secrets
 from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-SECRET_FIELDS = {"github_token", "nvr_password"}
+SECRET_FIELDS = {"nvr_password"}
+SETTINGS_FILES = ("configuration", "installed-configuration")
 RETIRED_FIELDS = {"profile", "lighting_enabled", "interior_enabled", "ocr_enabled", "scraper_enabled"}
+
+
+def without_legacy_token(values):
+    return {key: value for key, value in values.items() if key != "github_token"}
 
 
 class SiteConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     app_port: int = Field(default=8180, ge=1024, le=65535)
     api_port: int = Field(default=8181, ge=1024, le=65535)
-    github_token: str = ""
     nvr_host: str = ""
     nvr_user: str = "admin"
     nvr_password: str = ""
@@ -28,14 +32,6 @@ class SiteConfig(BaseModel):
     data_directory: str = ""
     dataset_paths: list[str] = Field(default_factory=list)
     native_environment: dict[str, dict[str, str]] = Field(default_factory=dict, repr=False)
-
-    @field_validator("github_token")
-    @classmethod
-    def validate_token(cls, value):
-        value = value.strip()
-        if len(value) > 4096 or any(character.isspace() for character in value):
-            raise ValueError("Enter a GitHub token without embedded whitespace.")
-        return value
 
     @field_validator("camera_channels")
     @classmethod
@@ -96,11 +92,19 @@ class Configuration:
     def __init__(self, store):
         self.store = store
 
+    def remove_legacy_github_token(self):
+        for name in SETTINGS_FILES:
+            values = self.store.read(name, {})
+            if "github_token" in values:
+                self.store.write(name, without_legacy_token(values))
+
     def load(self):
-        values = self.store.read("configuration", {})
+        values = without_legacy_token(self.store.read("configuration", {}))
         return SiteConfig.model_construct(**{key: value for key, value in values.items() if key not in RETIRED_FIELDS})
 
     def save(self, changes):
+        if "github_token" in changes:
+            raise ValueError("Configure GitHub access on the host.")
         current = self.load().model_dump()
         for key in SECRET_FIELDS:
             if changes.get(key) in (None, ""):

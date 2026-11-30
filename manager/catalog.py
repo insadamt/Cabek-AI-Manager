@@ -20,7 +20,7 @@ COMPONENTS = (
     Component("autoestimate", "insadamt/Cabek-Autoestimate-Backend", "AutoEstimate pricing"),
     Component("cameras", "insadamt/Cabek-AI-Cam", "Tiandy cameras"),
     Component("lighting", "insadamt/Cabek-Capture-Lights", "ESP32 lighting"),
-    Component("ocr", "insadamt/Cabek-EConstat-OCR", "E-Constat OCR"),
+    Component("ocr", "insadamt/Cabek-AI-OCR", "E-Constat OCR"),
 )
 
 

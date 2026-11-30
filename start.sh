@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Bootstrap the local manager API; depends on Python 3.11+ and venv.
+# Bootstrap the local manager API; depends on Python 3.11+, Docker, and GitHub access.
 set -euo pipefail
+unset CABEK_GITHUB_TOKEN
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+case "${1:-}" in
+    --reset|--uninstall) exec python3 -m manager.cleanup "$@" ;;
+esac
 source ./system_setup.sh
 provision_system
 if [[ "${CABEK_NEW_DOCKER_GROUP:-0}" == 1 ]]; then

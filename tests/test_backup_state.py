@@ -3,8 +3,9 @@
 Depends on real local archives and temporary Store files; SQL process execution
 is replaced here because isolated real SQL restoration is checked separately.
 """
+import json
 from types import SimpleNamespace
-from manager.backups import create_backup,restore_backup
+from manager.backups import create_backup,file_digest,restore_backup
 from manager.configuration import Configuration
 from manager.storage import Store
 
@@ -35,3 +36,31 @@ def test_restore_recovers_mode_and_serial_state_instead_of_retaining_failed_depl
     assert data.read_text()=='original'
     assert private.read_text()=='private-original'
     assert sample.read_bytes()==b'original-photo'
+
+
+
+def test_backups_do_not_copy_or_restore_legacy_github_tokens(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    store.write("compose", {"name": "own-test", "services": {"gateway": {}}})
+    for name in ("configuration", "installed-configuration"):
+        store.write(name, {"github_token": "legacy", "app_port": 8280})
+
+    class Runner:
+        def run(self, arguments, **options):
+            if options.get("output_path"):
+                options["output_path"].write_text("SELECT 1;")
+            return ""
+
+    backup = create_backup(store, Runner(), lambda message: None)
+    manifest_path = backup / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    for name in ("configuration.json", "installed-configuration.json"):
+        path = backup / name
+        assert json.loads(path.read_text()) == {"app_port": 8280}
+        path.write_text(json.dumps({"github_token": "in-an-old-archive", "app_port": 8280}))
+        manifest[name] = file_digest(path)
+    manifest_path.write_text(json.dumps(manifest))
+    monkeypatch.setattr("manager.backups.subprocess.run", lambda *args, **kwargs: SimpleNamespace(returncode=0))
+    restore_backup(store, Runner(), backup, lambda message: None)
+    for name in ("configuration", "installed-configuration"):
+        assert store.read(name) == {"app_port": 8280}

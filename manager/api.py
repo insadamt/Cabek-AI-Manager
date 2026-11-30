@@ -31,6 +31,7 @@ from manager.system import compose_command, preflight, service_status
 def create_app(root=None, watch_releases=True):
     store = Store(root or os.getenv("CABEK_MANAGER_HOME", Path(__file__).resolve().parents[1] / ".local"))
     configuration = Configuration(store)
+    configuration.remove_legacy_github_token()
     operations = Orchestrator(store, configuration)
     def restart_manager():
         if store.read("manager-next", None) and os.getenv("CABEK_MANAGER_BOOTSTRAP") == "1":
@@ -119,6 +120,8 @@ def create_app(root=None, watch_releases=True):
 
     @app.put("/api/configuration")
     def save_configuration(payload: dict):
+        if "github_token" in payload:
+            return JSONResponse(status_code=400, content={"error": "Configure GitHub access on the host."})
         if (jobs.snapshot() or {}).get("status") == "running":
             raise ValueError("Wait for the current operation before changing configuration.")
         configuration.save(dict(payload))
@@ -148,8 +151,7 @@ def create_app(root=None, watch_releases=True):
 
     @app.get("/api/prerequisites")
     def prerequisites():
-        config = configuration.load()
-        return preflight(operations.create_runner(), config.github_token)
+        return preflight(operations.create_runner(), operations.check_ocr_release)
 
     @app.get("/api/logs/{service}")
     def logs(service: str):

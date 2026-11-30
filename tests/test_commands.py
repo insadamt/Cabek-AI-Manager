@@ -40,3 +40,12 @@ def test_warnings_cannot_corrupt_sql_or_source_archives(tmp_path):
     CommandRunner().run([sys.executable, '-c', "import sys; sys.stdout.buffer.write(b'archive-bytes'); print('warning',file=sys.stderr)"],
                         output_path=output, quiet=True)
     assert output.read_bytes() == b'archive-bytes'
+
+
+
+def test_host_token_variable_is_excluded_from_child_environment(monkeypatch):
+    monkeypatch.setenv("CABEK_GITHUB_TOKEN", "synthetic-host-secret")
+    output = CommandRunner().run(
+        [sys.executable, "-c", "import os; print('CABEK_GITHUB_TOKEN' in os.environ)"], quiet=True,
+    )
+    assert output.strip() == "False"

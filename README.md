@@ -25,9 +25,9 @@ on each start and repairs missing or outdated packages automatically. Repair req
 access to the configured Python package source; retry after restoring access if it fails.
 Station configuration and data are retained.
 
-Open **http://localhost:8179**. Authenticate with `gh auth login` or provide a token
-in the interface. Import existing Cabek station settings or enter the real NVR,
-ESP32, and Shelly settings once. Then select **Install ecosystem**.
+Open **http://localhost:8179**. Set up GitHub access on the station, then import
+existing station settings or enter the NVR, ESP32, and Shelly settings. Select
+**Install ecosystem**.
 
 Every application is included: Cabek backend, Cabek frontend, Tiandy cameras,
 ESP32 lighting, E-Constat OCR, and AutoEstimate backend with MariaDB and Nginx.
@@ -44,8 +44,38 @@ station is idle.
 Application and API ports default to **8180** and **8181**. Private configuration,
 credentials, exact source archives, backups, and station data live under `.local/`.
 A custom data directory can be selected before installation. Existing dotenv
-settings are read without modifying their files; internal connections are resolved
-by Manager. Password fields can be left empty to retain saved credentials.
+settings are read without modifying their files. Leave the NVR password blank
+to retain it.
+
+## GitHub access
+
+Run `gh auth login` as the user who runs Manager. To use a personal access token,
+create `~/.config/cabek-ai-manager/.env` (under `$XDG_CONFIG_HOME` if set) and use
+a local editor to add `CABEK_GITHUB_TOKEN=<your token>`. Keep the directory private
+and the file owned by the operator with mode `0600`. Grant repository contents read
+access to the managed private repositories, including the
+[OCR fork](https://github.com/insadamt/Cabek-AI-OCR). Use **Check requirements** to
+verify access. When upgrading from the old token field, revoke the old token after
+the new credential works. Historical backups may still contain the revoked token.
+
+## Reset or uninstall
+
+Stop Manager using its terminal or service. Open an interactive terminal in the
+checkout, use the same Docker context and `CABEK_MANAGER_HOME` as the installed
+station, then choose one command:
+
+```bash
+./start.sh --reset
+./start.sh --uninstall
+```
+
+Both commands preview what they will erase and require the exact confirmation
+shown. They permanently erase the station database, dossiers, settings, local
+backups, downloaded revisions, and other Manager-owned data. Copy anything you
+want to retain to a separate location before confirming. Uninstall also removes
+the launcher's `.venv`. Both preserve the Git checkout, host GitHub credentials,
+and shared system tools. If cleanup is interrupted, run the same command again.
+Run `./start.sh` after cleanup to set up a fresh station.
 
 ## Updates
 

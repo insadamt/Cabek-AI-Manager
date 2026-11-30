@@ -26,9 +26,10 @@ def test_serves_setup_and_health(client):
 
 def test_saving_configuration_does_not_echo_secrets(client):
     response = client.put("/api/configuration", json={"github_token": "never-return-this-secret"})
-    assert response.status_code == 200
+    assert response.status_code == 400
     assert "never-return-this-secret" not in response.text
-    assert response.json()["github_token_configured"]
+    assert "github_token" not in client.get("/api/configuration").json()
+    assert 'name="github_token"' not in client.get("/").text
 
 
 def test_untrusted_origin_cannot_start_an_installation(client):

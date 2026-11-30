@@ -219,7 +219,7 @@ def test_complete_update_and_failed_update_rollback_use_real_docker(station, mon
         'update_available': False, 'error': None} for component in COMPONENTS]}
     # Only release lookup and host self-restart are replaced; Docker, SQL, model
     # initialization, admission, idle locks, backups and rollback remain real.
-    monkeypatch.setattr(Orchestrator, 'check_updates', lambda self: updates)
+    monkeypatch.setattr(Orchestrator, 'check_updates', lambda self, *args: updates)
     monkeypatch.setattr('manager.orchestrator.prepare_manager', lambda *args: None)
     configuration.save({'native_environment': {'backend': {'CABEK_AUDIT_REGRESSION': 'successful-update'}}})
     Orchestrator(store, configuration).update_all(lambda message: None)

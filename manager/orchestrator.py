@@ -10,6 +10,7 @@ from manager.backups import create_backup, restore_backup
 from manager.catalog import COMPONENTS
 from manager.commands import CommandRunner
 from manager.configuration import SiteConfig, RETIRED_FIELDS, data_root
+from manager.github_credentials import github_token
 from manager.compose import render_compose, prepare_runtime_directories
 from manager.migration import quarantine_test_artifacts
 from manager.native_idle import idle_station
@@ -30,11 +31,17 @@ class Orchestrator:
     def create_runner(self, log=None):
         config = self.configuration.load()
         private = [value for values in config.native_environment.values() for name, value in values.items() if any(word in name.lower() for word in ('token', 'password', 'secret', 'key'))]
-        return CommandRunner([config.github_token, config.nvr_password, *private, *self.configuration.ensure_credentials().values()], log)
+        return CommandRunner([config.nvr_password, *private, *self.configuration.ensure_credentials().values()], log)
 
-    def check_updates(self):
-        config = self.configuration.load()
-        github = GitHub(self.create_runner(), config.github_token)
+    def check_ocr_release(self, github=None):
+        client = github or GitHub(self.create_runner(), github_token())
+        ocr = next(component for component in COMPONENTS if component.key == "ocr")
+        release = client.latest(ocr.repository)
+        return f"OCR release {release['tag']} is accessible."
+
+    def check_updates(self, github=None, runner=None):
+        runner = runner or self.create_runner()
+        github = github or GitHub(runner, github_token())
         installed = self.store.read('installed', {})
         components = []
         for component in COMPONENTS:
@@ -49,7 +56,7 @@ class Orchestrator:
             except (ValueError, RuntimeError, OSError) as error:
                 components.append({'key': component.key, 'name': component.name, 'repository': component.repository,
                     'installed': current, 'latest': None, 'update_available': False,
-                    'error': self.create_runner().redact(str(error))})
+                    'error': runner.redact(str(error))})
         result = {'components': components, 'updates_available': any(item['update_available'] for item in components)}
         self.store.write('updates', result)
         return result
@@ -102,16 +109,19 @@ class Orchestrator:
         config = SiteConfig.model_validate(self.configuration.load().model_dump())
         config.require_installation_settings()
         runner = self.create_runner(log)
-        checks = preflight(runner, config.github_token)
+        github = GitHub(runner, github_token())
+        checks = preflight(runner, lambda: self.check_ocr_release(github))
         if not checks['ready']:
-            raise ValueError('Prerequisites failed: ' + '; '.join(item['name'] for item in checks['checks'] if not item['ok']))
+            raise ValueError('Prerequisites failed.\n' + '\n'.join(
+                f"{item['name']}: {item['detail']}" for item in checks['checks'] if not item['ok']
+            ))
         rootless = docker_is_rootless(runner)
         previous = self.store.read('installed', {})
         if previous and not updating:
             raise ValueError('The ecosystem is installed. Use Update All or Start services.')
         if not previous and not self.store.read('compose', {}):
             require_free_ports(config)
-        updates = self.check_updates()
+        updates = self.check_updates(github, runner)
         failures = [item['name'] + ': ' + item['error'] for item in updates['components'] if item['error']]
         if failures:
             raise ValueError('\n'.join(failures))
@@ -119,16 +129,18 @@ class Orchestrator:
         if targets == previous and self.store.read('installed-configuration') == config.model_dump() and not needs_private_storage(self.store):
             log('Every application is at its latest published stable release.')
             return
-        github = GitHub(runner, config.github_token)
         for component in COMPONENTS:
             destination = self.store.root / 'sources' / component.key / targets[component.key]['sha']
             if not destination.exists():
                 log(f"Downloading {component.name} {targets[component.key]['tag']}.")
                 github.download(component.repository, targets[component.key]['sha'], destination)
-        prepare_runtime_directories(self.store.root, config)
         credentials = self.configuration.ensure_credentials()
         candidate = self.render_candidate(config, credentials, targets, rootless=rootless)
+        engine = runner.run(["docker", "info", "--format", "{{.ID}}"], timeout=15, quiet=True).strip()
+        if engine:
+            self.store.write("deployment-engine", {"engine": engine})
         self.store.write('candidate-compose', candidate)
+        prepare_runtime_directories(self.store.root, config)
         candidate_command = ['docker', 'compose', '-p', candidate['name'], '-f', str(self.store.root / 'candidate-compose.json')]
         log('Building all applications using Manager-owned recipes and unchanged sources.')
         runner.run([*candidate_command, 'config', '--quiet'], timeout=30)

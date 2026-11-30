@@ -15,7 +15,7 @@ import tempfile
 from uuid import uuid4
 
 from manager.system import compose_command
-from manager.configuration import Configuration, SiteConfig, data_root
+from manager.configuration import Configuration, SETTINGS_FILES, SiteConfig, data_root, without_legacy_token
 from manager.lifecycle import remove_application_containers, start_database, start_applications
 from manager.runtime_storage import WRITABLE_DIRECTORIES
 
@@ -60,7 +60,11 @@ def create_backup(store, runner, log):
     for name in STATE_FILES:
         source = store.root / (name + '.json')
         if source.exists():
-            shutil.copy2(source, folder / source.name)
+            if name in SETTINGS_FILES:
+                sanitized = without_legacy_token(json.loads(source.read_text()))
+                (folder / source.name).write_text(json.dumps(sanitized))
+            else:
+                shutil.copy2(source, folder / source.name)
     files = [path for path in folder.iterdir() if path.is_file()]
     manifest = {path.name: file_digest(path) for path in files}
     (folder / 'manifest.json').write_text(json.dumps(manifest))
@@ -167,7 +171,8 @@ def restore_backup(store, runner, folder, log):
     for name in STATE_FILES:
         source = folder / (name + '.json')
         if source.exists():
-            store.write(name, json.loads(source.read_text()))
+            values = json.loads(source.read_text())
+            store.write(name, without_legacy_token(values) if name in SETTINGS_FILES else values)
         else:
             (store.root / (name + '.json')).unlink(missing_ok=True)
     if 'gateway' not in restored_compose.get('services', {}):

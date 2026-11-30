@@ -21,15 +21,12 @@ export class StationConfiguration {
         ? value.join(name === "dataset_paths" ? "\n" : ", ")
         : value;
     }
-    for (const name of ["github_token", "nvr_password"]) {
-      const field = this.form.elements.namedItem(name);
-      field.value = "";
-      field.placeholder = this.saved[`${name}_configured`]
-        ? "Saved — leave blank to retain"
-        : "Enter your credential";
-    }
-    this.form.elements.namedItem("nvr_password").required =
-      !this.saved.nvr_password_configured;
+    const password = this.form.elements.namedItem("nvr_password");
+    password.value = "";
+    password.placeholder = this.saved.nvr_password_configured
+      ? "Saved — leave blank to retain"
+      : "Enter your credential";
+    password.required = !this.saved.nvr_password_configured;
     this.original = JSON.stringify(this.values());
     this.setDirty(false);
     document.querySelector("#imported-settings").textContent = this.saved
@@ -47,7 +44,6 @@ export class StationConfiguration {
       "serial_device",
       "interior_url",
       "data_directory",
-      "github_token",
     ])
       value[name] = fields.namedItem(name).value.trim();
     for (const name of ["app_port", "api_port", "interior_switch_id"])

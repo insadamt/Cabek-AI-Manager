@@ -13,9 +13,10 @@ from uuid import uuid4
 
 
 class Store:
-    def __init__(self, root):
+    def __init__(self, root, *, create=True):
         self.root = Path(root).resolve()
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if create:
+            self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.lock = RLock()
 
     def read(self, name, default=None):

@@ -9,7 +9,7 @@ import shutil
 import tarfile
 import tempfile
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
@@ -34,18 +34,37 @@ class GitHub:
         self.runner = runner
         self.token = token
 
+    def open_authenticated(self, path, timeout):
+        request = Request("https://api.github.com/" + path, headers={
+            "Accept": "application/vnd.github+json", "User-Agent": "Cabek-AI-Manager",
+        })
+
+        # Private archives redirect to a signed URL that does not need the API token.
+        request.add_unredirected_header("Authorization", "Bearer " + self.token)
+        try:
+            return urlopen(request, timeout=timeout)
+        except HTTPError as error:
+            raise ValueError(f"GitHub returned HTTP {error.code}. Check the credential and repository access.") from None
+        except (URLError, TimeoutError, OSError):
+            raise ValueError("Cannot reach GitHub. Check the station's connection and retry.") from None
+
     def request(self, path):
         if not self.token:
-            return json.loads(self.runner.run(["gh", "api", path], timeout=45, quiet=True))
-        request = Request("https://api.github.com/" + path, headers={
-            "Authorization": "Bearer " + self.token, "Accept": "application/vnd.github+json",
-            "User-Agent": "Cabek-AI-Manager",
-        })
-        try:
-            with urlopen(request, timeout=30) as response:
-                return json.load(response)
-        except HTTPError as error:
-            raise ValueError(f"GitHub request failed with HTTP {error.code}; check repository access.") from None
+            try:
+                return json.loads(self.runner.run(["gh", "api", path], timeout=45, quiet=True))
+            except FileNotFoundError:
+                raise ValueError("Install GitHub CLI and run gh auth login, or configure a host token.") from None
+            except RuntimeError as error:
+                detail = str(error)
+                if "HTTP 401" in detail or "gh auth login" in detail:
+                    message = "Sign in with gh auth login, or configure a host token."
+                elif "HTTP 403" in detail or "HTTP 404" in detail:
+                    message = "GitHub denied repository access. Check that your CLI login can read this repository."
+                else:
+                    message = "GitHub CLI could not complete the request. Check connectivity and GitHub sign-in."
+                raise ValueError(message) from None
+        with self.open_authenticated(path, timeout=30) as response:
+            return json.load(response)
 
     def latest(self, repository):
         releases = []
@@ -72,9 +91,7 @@ class GitHub:
             archive = Path(temporary) / "source.tar.gz"
             path = f"repos/{repository}/tarball/{revision}"
             if self.token:
-                request = Request("https://api.github.com/" + path,
-                                  headers={"Authorization": "Bearer " + self.token, "User-Agent": "Cabek-AI-Manager"})
-                with urlopen(request, timeout=120) as response, archive.open("wb") as stream:
+                with self.open_authenticated(path, timeout=120) as response, archive.open("wb") as stream:
                     shutil.copyfileobj(response, stream)
             else:
                 # gh handles private archive redirects without writing authentication to disk.

@@ -23,6 +23,7 @@ class CommandRunner:
 
     def run(self, arguments, *, cwd=None, timeout=300, env=None, input_text=None, quiet=False, output_path=None, progress_label=None):
         environment = {**os.environ, **(env or {})}
+        environment.pop("CABEK_GITHUB_TOKEN", None)
         with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
             process = subprocess.Popen(
                 [str(arg) for arg in arguments], cwd=cwd, env=environment,

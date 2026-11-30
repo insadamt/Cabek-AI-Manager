@@ -36,6 +36,7 @@ def test_explicit_apply_does_not_skip_missing_mounts_when_releases_are_current(t
     store.write('installed',installed);store.write('installed-configuration',configuration.load().model_dump())
     store.write('compose',{'services':{'backend':{'environment':{},'volumes':[]}}})
     monkeypatch.setattr('manager.orchestrator.preflight',lambda *args:{'ready':True})
+    monkeypatch.setattr('manager.orchestrator.docker_is_rootless', lambda runner: False)
     revisions={component.repository:installed[component.key] for component in COMPONENTS}
     monkeypatch.setattr(GitHub,'latest',lambda self,repository:revisions[repository])
     def reached_build(*args):raise RuntimeError('explicit mount deployment reached')

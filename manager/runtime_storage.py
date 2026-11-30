@@ -11,7 +11,7 @@ import tempfile
 
 from manager.configuration import data_root
 
-WRITABLE_DIRECTORIES = ('dossiers', 'runtime', 'ocr-output', 'ocr-models', 'demo-photos', 'private-demo')
+from manager.installation import WRITABLE_DIRECTORIES
 
 INITIALIZE = """
 import os, pathlib, stat, sys

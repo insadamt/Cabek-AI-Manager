@@ -10,20 +10,21 @@ import shutil
 import socket
 
 
-def preflight(runner, token=""):
+def preflight(runner, check_github):
     checks = []
     for name, command in (("docker", ["docker", "info", "--format", "{{.ServerVersion}}"]),
                           ("compose", ["docker", "compose", "version", "--short"]),
-                          ("buildx", ["docker", "buildx", "version"]),
-                          ("github", ["gh", "api", "user", "--jq", ".login"])):
-        if name == "github" and token:
-            checks.append({"name": name, "ok": True, "detail": "A token is configured; repository access is checked on release lookup."})
-            continue
+                          ("buildx", ["docker", "buildx", "version"])):
         try:
             text = runner.run(command, timeout=15, quiet=True).strip()
             checks.append({"name": name, "ok": True, "detail": text})
         except (RuntimeError, OSError) as error:
             checks.append({"name": name, "ok": False, "detail": str(error)})
+    try:
+        detail = check_github()
+        checks.append({"name": "github", "ok": True, "detail": detail})
+    except (ValueError, RuntimeError, OSError) as error:
+        checks.append({"name": "github", "ok": False, "detail": str(error)})
     checks.append({"name": "linux", "ok": platform.system() == "Linux", "detail": platform.system()})
     usage = shutil.disk_usage(Path.cwd())
     checks.append({"name": "disk", "ok": usage.free > 8 * 1024**3, "detail": f"{usage.free // 1024**3} GiB available"})

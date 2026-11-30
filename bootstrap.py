@@ -10,11 +10,12 @@ import subprocess
 import sys
 import time
 from urllib.request import urlopen
+from manager.installation import host_lock, installation_home, require_cleanup_finished
 from dependency_setup import prepare_environment
 
 
 ROOT = Path(__file__).resolve().parent
-STATE_HOME = Path(os.environ.get("CABEK_MANAGER_HOME", ROOT / ".local")).resolve()
+STATE_HOME = installation_home(ROOT)
 
 
 def read(name):
@@ -23,8 +24,11 @@ def read(name):
 
 
 def main():
-    prepare_launcher()
-    return run_manager()
+    STATE_HOME.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with host_lock(STATE_HOME, "launcher"):
+        require_cleanup_finished(STATE_HOME)
+        prepare_launcher()
+        return run_manager()
 
 
 def prepare_launcher():

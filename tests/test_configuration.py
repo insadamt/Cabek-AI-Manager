@@ -14,14 +14,14 @@ from manager.catalog import enabled_components
 def test_setup_preserves_and_never_returns_secrets(tmp_path):
     store = Store(tmp_path)
     configuration = Configuration(store)
-    configuration.save({"github_token": "private-test-token", "nvr_password": "private-camera-password"})
+    configuration.save({"nvr_password": "private-camera-password"})
     original = configuration.ensure_credentials()
-    configuration.save({"github_token": "", "nvr_password": "", "app_port": 8280})
-    assert configuration.load().github_token == "private-test-token"
+    configuration.save({"nvr_password": "", "app_port": 8280})
+    assert configuration.load().nvr_password == "private-camera-password"
     assert configuration.ensure_credentials() == original
     public = configuration.public()
     assert "github_token" not in public and "nvr_password" not in public
-    assert public["github_token_configured"] is True
+    assert public["nvr_password_configured"] is True
     assert stat.S_IMODE((tmp_path / "configuration.json").stat().st_mode) == 0o600
 
 
