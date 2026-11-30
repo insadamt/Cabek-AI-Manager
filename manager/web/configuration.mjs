@@ -1,4 +1,27 @@
 /** Guide one-time station configuration; depends on local APIs and existing hardware settings. */
+export function normalizeShellyAddress(input) {
+  const value = input.trim();
+  if (!value) return "";
+  const normalized = /^https?:\/\//i.test(value) ? value : `http://${value}`;
+  const match = normalized.match(/^https?:\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::([0-9]+))?\/?$/i);
+  if (!match) throw new Error("Enter a direct Shelly HTTP address.");
+  const host = match[1];
+  const port = match[2];
+  if (port && (Number(port) < 1 || Number(port) > 65535)) throw new Error("Enter a direct Shelly HTTP address.");
+  if (!host.startsWith("[")) {
+    if (/^[0-9.]+$/.test(host)) {
+      const parts = host.split(".");
+      if (parts.length !== 4 || parts.some(part => !/^(0|[1-9][0-9]{0,2})$/.test(part) || Number(part) > 255)) throw new Error("Enter a direct Shelly HTTP address.");
+    } else if (host.length > 253 || !host.replace(/\.$/, "").split(".").every(part => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(part))) {
+      throw new Error("Enter a direct Shelly HTTP address.");
+    }
+  }
+  if (host.startsWith("[")) {
+    try { new URL(normalized); } catch { throw new Error("Enter a direct Shelly HTTP address."); }
+  }
+  return normalized;
+}
+
 export class StationConfiguration {
   constructor({ api, notify, afterSave, dirtyChanged }) {
     this.api = api;
@@ -22,6 +45,7 @@ export class StationConfiguration {
         : value;
     }
     const password = this.form.elements.namedItem("nvr_password");
+    this.form.elements.namedItem("interior_url").setCustomValidity("");
     password.value = "";
     password.placeholder = this.saved.nvr_password_configured
       ? "Saved — leave blank to retain"
@@ -99,6 +123,18 @@ export class StationConfiguration {
     }
   }
   bind() {
+    const shelly = this.form.elements.namedItem("interior_url");
+    const validateShelly = (normalize = false) => {
+      try {
+        const value = normalizeShellyAddress(shelly.value);
+        shelly.setCustomValidity("");
+        if (normalize) shelly.value = value;
+      } catch (error) {
+        shelly.setCustomValidity(error.message);
+      }
+    };
+    shelly.addEventListener("input", () => validateShelly());
+    shelly.addEventListener("change", () => validateShelly(true));
     this.form.addEventListener("input", () =>
       this.setDirty(JSON.stringify(this.values()) !== this.original),
     );

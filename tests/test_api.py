@@ -110,6 +110,14 @@ def test_new_installation_has_no_fabricated_versions(client):
     assert not state["updates"]["updates_available"]
 
 
+def test_shelly_address_is_normalized_and_invalid_addresses_are_rejected(client):
+    response = client.put("/api/configuration", json={"interior_url": " 192.168.1.42:8080 "})
+    assert response.status_code == 200
+    assert response.json()["interior_url"] == "http://192.168.1.42:8080"
+    assert client.put("/api/configuration", json={"interior_url": "http://host/path"}).status_code == 400
+    assert client.get("/api/configuration").json()["interior_url"] == "http://192.168.1.42:8080"
+
+
 def test_cannot_start_an_uninstalled_stack(client):
     assert client.post("/api/start", json={}).status_code == 400
 

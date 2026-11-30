@@ -1,0 +1,23 @@
+[
+  {"input": "", "expected": ""},
+  {"input": " 192.168.1.42 ", "expected": "http://192.168.1.42"},
+  {"input": "192.168.1.42:8080", "expected": "http://192.168.1.42:8080"},
+  {"input": "shelly.local", "expected": "http://shelly.local"},
+  {"input": "https://shelly.local:443/", "expected": "https://shelly.local:443/"},
+  {"input": "[::1]:8080", "expected": "http://[::1]:8080"},
+  {"input": "HTTPS://192.168.1.2", "expected": "HTTPS://192.168.1.2"},
+  {"input": "ftp://shelly.local", "expected": null},
+  {"input": "http://user:pass@shelly.local", "expected": null},
+  {"input": "http://shelly.local/path", "expected": null},
+  {"input": "http://shelly.local?query", "expected": null},
+  {"input": "http://shelly.local#fragment", "expected": null},
+  {"input": "192.168.1.999", "expected": null},
+  {"input": "192.168.1", "expected": null},
+  {"input": "192.168.01.1", "expected": null},
+  {"input": "shelly.local:65536", "expected": null},
+  {"input": "shelly.local:0", "expected": null},
+  {"input": "shelly.local:", "expected": null},
+  {"input": "not a host", "expected": null},
+  {"input": "[:::1]", "expected": null},
+  {"input": "http://[::1]extra", "expected": null}
+]

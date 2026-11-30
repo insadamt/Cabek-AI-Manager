@@ -3,12 +3,32 @@
 Depends on temporary private state, never real workstation credentials or hardware.
 """
 import stat
+import json
+from pathlib import Path
 import pytest
 
 from manager.configuration import Configuration, SiteConfig
 from manager.storage import Store
 from manager.compose import render_compose
 from manager.catalog import enabled_components
+
+
+@pytest.mark.parametrize("case", json.loads((Path(__file__).parent / "shelly-address-cases.json").read_text()))
+def test_shelly_address_normalization(case):
+    if case["expected"] is None:
+        with pytest.raises(ValueError, match="Shelly"):
+            SiteConfig(interior_url=case["input"])
+    else:
+        assert SiteConfig(interior_url=case["input"]).interior_url == case["expected"]
+
+
+def test_raw_shelly_address_is_persisted_and_used_by_deployment(tmp_path):
+    config = Configuration(Store(tmp_path))
+    config.save({"interior_url": "192.168.1.42"})
+    assert config.public()["interior_url"] == "http://192.168.1.42"
+    revisions = {item.key: {"sha": "a" * 40} for item in enabled_components()}
+    compose = render_compose(tmp_path, config.load(), config.ensure_credentials(), revisions)
+    assert compose["services"]["backend"]["environment"]["CABEK_INTERNAL_LIGHTS_URL"] == "http://192.168.1.42"
 
 
 def test_setup_preserves_and_never_returns_secrets(tmp_path):

@@ -4,7 +4,9 @@ Depends on Pydantic, private Store state, and optional existing dotenv files.
 Legacy service switches are removed; every catalog application is mandatory.
 """
 import base64
+import ipaddress
 from pathlib import Path
+import re
 import secrets
 from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -12,6 +14,36 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 SECRET_FIELDS = {"nvr_password"}
 SETTINGS_FILES = ("configuration", "installed-configuration")
 RETIRED_FIELDS = {"profile", "lighting_enabled", "interior_enabled", "ocr_enabled", "scraper_enabled"}
+
+
+def normalize_shelly_address(value):
+    value = value.strip()
+    if not value:
+        return ""
+    if not re.match(r"^https?://", value, re.IGNORECASE):
+        value = "http://" + value
+    try:
+        if not re.fullmatch(r"https?://(?:\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::[0-9]+)?/?", value, re.IGNORECASE):
+            raise ValueError
+        address = urlsplit(value)
+        host = address.hostname or ""
+        port = address.port
+        if (address.scheme not in ("http", "https") or not host or "@" in address.netloc
+                or address.path not in ("", "/") or "?" in value or "#" in value
+                or re.search(r"[\s\\]", value) or (port is not None and not 1 <= port <= 65535)):
+            raise ValueError
+        if ":" in host:
+            ipaddress.IPv6Address(host)
+        elif re.fullmatch(r"[0-9.]+", host):
+            ipaddress.IPv4Address(host)
+        elif (len(host) > 253 or not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part, re.IGNORECASE)
+                                         for part in host.rstrip(".").split("."))):
+            raise ValueError
+        if address.netloc.endswith(":"):
+            raise ValueError
+    except ValueError:
+        raise ValueError("Enter a direct Shelly HTTP address.") from None
+    return value
 
 
 def without_legacy_token(values):
@@ -32,6 +64,11 @@ class SiteConfig(BaseModel):
     data_directory: str = ""
     dataset_paths: list[str] = Field(default_factory=list)
     native_environment: dict[str, dict[str, str]] = Field(default_factory=dict, repr=False)
+
+    @field_validator("interior_url")
+    @classmethod
+    def validate_shelly_address(cls, value):
+        return normalize_shelly_address(value)
 
     @field_validator("camera_channels")
     @classmethod
@@ -71,10 +108,6 @@ class SiteConfig(BaseModel):
             raise ValueError("Application and API ports must be different.")
         if self.nvr_host and any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:" for c in self.nvr_host):
             raise ValueError("Enter an NVR hostname or IP address.")
-        if self.interior_url:
-            address = urlsplit(self.interior_url)
-            if address.scheme not in ("http", "https") or not address.hostname or address.username or address.password or address.query or address.fragment or address.path not in ("", "/"):
-                raise ValueError("Enter a direct Shelly HTTP address.")
         return self
 
     def require_installation_settings(self):
