@@ -19,7 +19,7 @@ let nextAction;
 
 // Keep navigation and deep links aligned with the three station views.
 const viewSections = {
-  overview: [".page-heading", "#update-banner", ".overview-grid", "#applications", "#connections"],
+  overview: [".page-heading", ".overview-grid", "#applications", "#connections"],
   configuration: ["#configuration"],
   activity: ["#activity"],
 };
@@ -30,9 +30,7 @@ function showView(name, target) {
   for (const [key, selectors] of Object.entries(viewSections)) {
     for (const selector of selectors) {
       const node = $(selector);
-      if (selector === "#update-banner") {
-        node.classList.toggle("view-hidden", key !== view);
-      } else node.hidden = key !== view;
+      node.hidden = key !== view;
     }
   }
   for (const link of document.querySelectorAll(".header-nav a")) {

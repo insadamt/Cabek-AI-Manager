@@ -41,9 +41,7 @@
         <div>
 
           <h1>Station overview</h1>
-          <p id="overview-description" class="muted">
-            Your station at a glance.
-          </p>
+
         </div>
         <a
           id="open-app"
@@ -60,18 +58,6 @@
         ><button id="dismiss-notice" aria-label="Dismiss notification">
           ×
         </button>
-      </div>
-      <div id="update-banner" class="update-banner" hidden>
-        <span class="update-symbol" aria-hidden="true">↗</span>
-        <div>
-          <strong id="update-banner-title"></strong>
-          <p>
-            Published releases are ready. Your settings and data are retained.
-          </p>
-        </div>
-        <a href="#applications"
-          >Review updates <span aria-hidden="true">→</span></a
-        >
       </div>
       <div class="overview-grid">
         <section class="panel station-card" aria-label="Station summary">
@@ -125,7 +111,7 @@
         <div class="section-heading">
           <div>
             <h2>Applications</h2>
-            <p class="muted">The complete Cabek ecosystem. Managed together.</p>
+
           </div>
           <span id="installation-state" class="badge">Checking</span>
         </div>
@@ -168,9 +154,7 @@
         <div class="section-heading">
           <div>
             <h2>Hardware connections</h2>
-            <p class="muted">
-              Applications stay installed when a device is disconnected.
-            </p>
+
           </div>
           <span id="connection-count" class="badge">Checking connections</span>
         </div>
@@ -183,9 +167,7 @@
           <summary>
             Service diagnostics <span id="service-summary"></span>
           </summary>
-          <p class="muted">
-            Inspect service logs when troubleshooting a connection or operation.
-          </p>
+
           <div id="services" class="services"></div>
         </details>
       </section>
@@ -194,10 +176,7 @@
           <div>
 
             <h2>Settings</h2>
-            <p class="muted">
-              Enter your hardware details. The Manager connects the applications
-              for you.
-            </p>
+
           </div>
           <span id="unsaved-label" class="status-pill warning" hidden
             >Unsaved changes</span
@@ -205,7 +184,7 @@
         </div>
         <div class="panel import-row">
           <div class="import-copy">
-            <span class="import-icon" aria-hidden="true">↙</span>
+
             <div>
               <strong>Already have a Cabek station?</strong>
               <p id="imported-settings" class="muted">
@@ -234,11 +213,9 @@
           ></div>
           <fieldset>
             <legend>
-              <span class="section-number">01</span> Camera station
+              Camera station
             </legend>
-            <p class="fieldset-description">
-              The NVR account is used only to connect your real station cameras.
-            </p>
+
             <div class="fields">
               <label
                 >NVR address <span class="field-required">Required</span
@@ -276,12 +253,9 @@
           </fieldset>
           <fieldset>
             <legend>
-              <span class="section-number">02</span> Lighting connections
+              Lighting
             </legend>
-            <p class="fieldset-description">
-              ESP32 controls the exterior lighting. Shelly controls the interior
-              lighting.
-            </p>
+
             <div class="fields">
               <label
                 >ESP32 USB device<input
@@ -358,10 +332,7 @@
             >
           </details>
           <div class="form-footer">
-            <p>
-              <span class="local-dot"></span> Internal service credentials are
-              managed automatically.
-            </p>
+
             <button
               id="save-configuration"
               type="submit"
@@ -395,25 +366,15 @@
         <div class="section-heading">
           <div>
             <h2>Activity</h2>
-            <p class="muted">
-              Follow installation and updates without leaving the Manager.
-            </p>
+
           </div>
           <span id="job-status" class="badge">Idle</span>
         </div>
         <div class="panel activity-card">
           <div class="activity-summary">
-            <span
-              id="activity-symbol"
-              class="activity-symbol"
-              aria-hidden="true"
-              >✓</span
-            >
             <div>
               <h3 id="job-title">Your station activity</h3>
-              <p id="activity-message" class="muted">
-                Operation progress appears here.
-              </p>
+              <p id="activity-message" class="muted"></p>
             </div>
             <span id="job-time" class="activity-time"></span>
           </div>

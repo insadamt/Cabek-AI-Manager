@@ -45,7 +45,6 @@ button, .button { min-height: 44px; font-size: 13px; }
 table, .application-identity strong { font-size: 13px; }
 .application-identity small { color: #626c65; }
 .active-operation { display: flex; justify-content: space-between; gap: 20px; padding: 12px 16px; margin-bottom: 20px; border-radius: 8px; background: #e7f0e9; color: #294d33; font-weight: 700; }
-.view-hidden { display: none !important; }
 label, input, textarea, .import-row strong, .import-row p, .import-actions button, .import-actions summary, .advanced-settings summary, .prerequisites summary, .prerequisites button, .form-footer button, .check { font-size: 13px; }
 label small, .fieldset-description, .advanced-settings summary small, .prerequisites summary small, .form-footer p { font-size: 12px; color: var(--muted); }
 input, textarea { min-height: 44px; }
@@ -68,4 +67,38 @@ legend { font-size: 15px; }
   .hardware-grid, .fields { grid-template-columns: 1fr; }
   .station-numbers { gap: 10px; }
   .station-numbers strong { font-size: 22px; }
+}
+
+/* Keep the overview focused on one decision and a concise hardware list. */
+.page-heading { margin-bottom: 20px; }
+.page-heading h1 { margin: 0; font-size: 26px; }
+.overview-grid { grid-template-columns: minmax(0, 1fr) minmax(240px, .8fr); gap: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; }
+.station-card, .next-step { border: 0; border-radius: 0; }
+.station-card { padding: 24px; }
+.next-step { padding: 24px; border-left: 1px solid var(--line); background: #fafcfb; }
+.station-card-top h2, .next-step h2 { font-size: 17px; line-height: 1.4; }
+.station-numbers { display: flex; gap: 28px; margin-top: 20px; }
+.station-numbers strong { font-size: 20px; }
+.station-numbers div:nth-child(2), .station-numbers div:nth-child(3) { display: none; }
+.next-step p { margin-top: 6px; }
+.next-step button { margin-top: 16px; }
+#connections { margin-top: 28px; }
+.hardware-grid { display: block; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.hardware-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 20px; align-items: center; padding: 16px 20px; border: 0; border-radius: 0; background: transparent; }
+.hardware-card + .hardware-card { border-top: 1px solid var(--line); }
+.hardware-card-top { display: contents; }
+.hardware-card-top strong { grid-column: 1; }
+.hardware-card-top .status-pill { grid-column: 2; grid-row: 1; justify-self: end; }
+.hardware-description { grid-column: 1; margin: 0; font-size: 12px; }
+.hardware-card .text-button { grid-column: 2; grid-row: 2; justify-self: end; min-height: 32px; }
+.hardware-grid > p { padding: 16px 20px; }
+.applications-disclosure > summary { font-size: 14px; }
+fieldset { padding: 24px 0; }
+legend { margin-bottom: 18px; }
+.form-footer { justify-content: flex-end; }
+.activity-summary { align-items: flex-start; }
+@media (max-width: 760px) {
+  .overview-grid { grid-template-columns: 1fr; }
+  .next-step { border-left: 0; border-top: 1px solid var(--line); }
+  .hardware-card-top { display: contents; }
 }

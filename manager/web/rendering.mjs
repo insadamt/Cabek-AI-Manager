@@ -1,36 +1,15 @@
 /** Render station health and operation activity; depends on API snapshots and view-state helpers. */
 import {
-  applicationDetails,
   configurationGaps,
   elapsedTime,
   runtimeState,
 } from "./view-state.mjs";
 const $ = (selector) => document.querySelector(selector);
-const iconPaths = {
-  station: "M4 4h16v12H4z M8 20h8 M12 16v4",
-  layers: "m12 3 9 5-9 5-9-5 9-5 M3 12l9 5 9-5 M3 16l9 5 9-5",
-  screen: "M3 4h18v14H3z M8 22h8 M12 18v4",
-  chart: "M4 3v17h17 M8 15v-4 M13 15V7 M18 15V4",
-  camera: "M3 7h12v12H3z m12 4 6-4v12l-6-4",
-  sun: "M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
-  document: "M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h6",
-};
 function element(tag, text = "", className = "") {
   const node = document.createElement(tag);
   node.textContent = text;
   node.className = className;
   return node;
-}
-function icon(name) {
-  const box = element("span", "", "application-icon");
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(svg.namespaceURI, "path");
-  path.setAttribute("d", iconPaths[name] || iconPaths.station);
-  svg.append(path);
-  box.append(svg);
-  return box;
 }
 export function renderApplications(status, snapshot) {
   const body = $("#components");
@@ -38,15 +17,7 @@ export function renderApplications(status, snapshot) {
   for (const item of status.updates.components) {
     const row = document.createElement("tr");
     const name = document.createElement("td");
-    const details = applicationDetails[item.key] || applicationDetails.manager;
-    const identity = element("div", "", "application-identity");
-    const words = element("div");
-    words.append(
-      element("strong", item.name),
-      element("small", details.description),
-    );
-    identity.append(icon(details.icon), words);
-    name.append(identity);
+    name.append(element("strong", item.name));
     row.append(name);
     const installed = status.installed[item.key];
     row.append(
@@ -114,9 +85,6 @@ export function renderOverview(status, config, snapshot) {
   $("#installation-state").textContent = installed
     ? "All applications included"
     : "Full ecosystem setup";
-  $("#update-banner").hidden = !installed || !updates;
-  $("#update-banner-title").textContent =
-    `${updates} published update${updates === 1 ? "" : "s"} available`;
   for (const [id, done] of [
     ["config", !configurationGaps(config).length],
     ["install", installed],
@@ -151,8 +119,10 @@ export function renderHardware(snapshot, configure) {
         `status-pill ${check.state === "ready" ? "good" : "warning"}`,
       ),
     );
-    card.append(top, element("p", check.message, "hardware-description"));
-    const button = element("button", "Review configuration →", "text-button");
+    card.append(top);
+    if (check.state !== "ready")
+      card.append(element("p", check.message, "hardware-description"));
+    const button = element("button", "Settings", "text-button");
     button.addEventListener("click", () =>
       configure(
         check.name.includes("ESP32")
@@ -162,7 +132,7 @@ export function renderHardware(snapshot, configure) {
             : "nvr_host",
       ),
     );
-    card.append(button);
+    if (check.state !== "ready") card.append(button);
     $("#hardware").append(card);
   }
   if (!checks.length)
@@ -194,16 +164,10 @@ export function renderActivity(job) {
   $("#job-status").textContent =
     status.charAt(0).toUpperCase() + status.slice(1);
   $("#job-title").textContent = job?.name || "Your station activity";
-  $("#activity-symbol").textContent = running
-    ? "↻"
-    : status === "failed" || status === "interrupted"
-      ? "!"
-      : "✓";
-  $("#activity-symbol").classList.toggle("working", running);
   $("#activity-message").textContent =
     job?.error ||
     job?.events.at(-1)?.message ||
-    "Installations, updates, and system checks appear here.";
+    "No recent activity.";
   $("#job-time").textContent = job
     ? `${running ? "Elapsed" : "Duration"} ${elapsedTime(job.started_at, running ? Date.now() : Date.parse(job.finished_at || job.started_at))}`
     : "";
