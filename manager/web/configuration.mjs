@@ -83,6 +83,7 @@ export class StationConfiguration {
       value || this.pending || !this.dirty;
   }
   focus(name) {
+    dispatchEvent(new Event("station-configure"));
     this.form.scrollIntoView({
       behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "auto"

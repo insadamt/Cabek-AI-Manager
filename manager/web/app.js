@@ -16,6 +16,43 @@ let statusRequest;
 let serviceRequest;
 let submitting = false;
 let nextAction;
+
+// Keep navigation and deep links aligned with the three station views.
+const viewSections = {
+  overview: [".page-heading", "#update-banner", ".overview-grid", "#applications", "#connections"],
+  configuration: ["#configuration"],
+  activity: ["#activity"],
+};
+$("#configuration").append($("#dossier-import"));
+$("#activity").append($(".service-details"));
+function showView(name, target) {
+  const view = name in viewSections ? name : "overview";
+  for (const [key, selectors] of Object.entries(viewSections)) {
+    for (const selector of selectors) {
+      const node = $(selector);
+      if (selector === "#update-banner") {
+        node.classList.toggle("view-hidden", key !== view);
+      } else node.hidden = key !== view;
+    }
+  }
+  for (const link of document.querySelectorAll(".header-nav a")) {
+    if (link.hash === `#${view}`) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (target === "applications") $("#applications").open = true;
+}
+function navigateTo(target) {
+  const view = target === "configuration" ? "configuration" : target === "activity" ? "activity" : "overview";
+  if (location.hash !== `#${view}`) location.hash = view;
+  showView(view, target);
+  if (target && target !== view) $( `#${target}` )?.scrollIntoView({ block: "start" });
+}
+addEventListener("hashchange", () => {
+  const target = location.hash.slice(1);
+  navigateTo(target || "overview");
+});
+addEventListener("station-configure", () => navigateTo("configuration"));
+showView(["configuration", "activity"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview", location.hash.slice(1));
 async function api(path, method = "GET", body) {
   const response = await fetch(`/api/${path}`, {
     method,
@@ -59,6 +96,8 @@ function render() {
   const busy = submitting || status.job?.status === "running";
   const blocked = status.recovery_required;
   $("#version").textContent = `v${status.version}`;
+  $("#active-operation").hidden = status.job?.status !== "running";
+  $(".setup-steps").hidden = installed;
   $("#open-app").hidden = !installed;
   $("#open-app").href = status.application_url;
   $("#install").hidden = installed;
@@ -102,7 +141,7 @@ async function perform(action) {
   try {
     await api(action, "POST", {});
     notice("Operation started. Follow its progress in Activity.");
-    $("#activity").scrollIntoView({ behavior: "smooth", block: "start" });
+    navigateTo("activity");
     await refresh();
   } catch (error) {
     notice(error.message, true);
@@ -178,11 +217,7 @@ $("#next-action").addEventListener("click", () => {
   else if (
     ["activity", "applications", "hardware", "services"].includes(action.kind)
   ) {
-    $(
-      action.kind === "hardware" || action.kind === "services"
-        ? "#connections"
-        : `#${action.kind}`,
-    ).scrollIntoView({ behavior: "smooth", block: "start" });
+    navigateTo(action.kind === "hardware" ? "connections" : action.kind === "services" ? "activity" : action.kind);
     if (action.kind === "services") $(".service-details").open = true;
   } else if (action.kind === "open") $("#open-app").click();
   else if (action.kind === "refresh") refreshServices();
@@ -208,12 +243,6 @@ $("#copy-log").addEventListener("click", async () => {
     notice("Copy unavailable. Select the technical log text to copy it.", true);
   }
 });
-for (const link of document.querySelectorAll(".header-nav a"))
-  link.addEventListener("click", () => {
-    for (const item of document.querySelectorAll(".header-nav a"))
-      item.removeAttribute("aria-current");
-    link.setAttribute("aria-current", "page");
-  });
 configuration.bind();
 configuration
   .load()

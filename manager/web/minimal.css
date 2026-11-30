@@ -1,0 +1,71 @@
+/* Define the focused station views; depends on the existing Manager layout and state classes. */
+:root { --ink: #222824; --muted: #606a64; --line: #e1e6e2; --surface: #fff; --border: var(--line); --secondary: var(--muted); }
+body { color: var(--ink); background: #f6f8f6; font-size: 14px; }
+.topbar { min-height: 76px; gap: 32px; }
+.product-brand img { width: 42px; height: 42px; }
+.product-wordmark { font-size: 18px; }
+.header-nav { margin-left: 12px; gap: 28px; }
+.header-nav a { font-size: 13px; color: #626c65; }
+.header-right .cabek-parent, .brand-separator { display: none; }
+.station-local, #version { font-size: 12px; color: #626c65; }
+main { max-width: 1120px; padding: 38px 32px 0; }
+h1 { font-size: 30px; letter-spacing: -1px; }
+h2 { font-size: 19px; }
+.muted { color: var(--muted); font-size: 13px; line-height: 1.6; }
+button, .button { min-height: 44px; font-size: 13px; }
+.primary { background: #202c25; border-color: #202c25; }
+.primary:hover { background: #35463a; }
+.panel { border-color: var(--line); border-radius: 10px; }
+.status-pill, .badge { font-size: 12px; }
+.status-pill { padding: 6px 9px; }
+.status-pill::before { width: 6px; height: 6px; }
+.overview-grid { grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 28px; }
+.station-card, .next-step { padding: 24px; }
+.station-card-top h2, .next-step h2 { font-size: 20px; margin: 0; }
+.station-numbers { margin: 24px 0 0; }
+.station-numbers strong { font-size: 25px; }
+.station-numbers span { color: var(--muted); font-size: 12px; }
+.setup-steps { margin-top: 22px; padding-bottom: 0; }
+.setup-steps li, .setup-steps small { font-size: 11px; }
+.next-step { background: #edf2ee; border-color: #e1eae3; }
+.next-step p { font-size: 13px; color: #56625a; line-height: 1.6; margin-top: 9px; }
+.next-step button { margin-top: 20px; }
+#connections, #configuration, #activity { margin-top: 28px; }
+#configuration, #activity { margin-top: 0; }
+.hardware-grid { gap: 12px; }
+.hardware-card strong, .hardware-description, .text-button { font-size: 13px; }
+.hardware-description { color: var(--muted); line-height: 1.5; }
+.text-button { min-height: 36px; }
+.applications-disclosure { padding: 0 20px; }
+.applications-disclosure > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; min-height: 60px; font-weight: 700; font-size: 15px; }
+.applications-disclosure > .section-heading { display: none; }
+.applications-disclosure[open] { padding-bottom: 20px; }
+.applications-disclosure .table-wrap { border-radius: 8px; }
+.status-updated, th, .application-identity small, td > small, .version-cell { font-size: 12px; }
+table, .application-identity strong { font-size: 13px; }
+.application-identity small { color: #626c65; }
+.active-operation { display: flex; justify-content: space-between; gap: 20px; padding: 12px 16px; margin-bottom: 20px; border-radius: 8px; background: #e7f0e9; color: #294d33; font-weight: 700; }
+.view-hidden { display: none !important; }
+label, input, textarea, .import-row strong, .import-row p, .import-actions button, .import-actions summary, .advanced-settings summary, .prerequisites summary, .prerequisites button, .form-footer button, .check { font-size: 13px; }
+label small, .fieldset-description, .advanced-settings summary small, .prerequisites summary small, .form-footer p { font-size: 12px; color: var(--muted); }
+input, textarea { min-height: 44px; }
+legend { font-size: 15px; }
+#dossier-import label { margin-top: 16px; }
+#dossier-import p { margin-top: 12px; }
+#dossier-import .main-actions { margin-top: 8px; }
+.service-details summary, .service-details p, .services button, .activity-summary p, .activity-time, #technical-log summary, #events, .log-toolbar .muted, .log-toolbar button { font-size: 13px; }
+#events { line-height: 1.6; }
+.page-footer { font-size: 12px; }
+@media (max-width: 760px) {
+  .topbar { gap: 8px; }
+  .header-nav { gap: 28px; }
+  .header-nav a, .station-local, #version { font-size: 12px; }
+  main { padding: 26px 18px 0; }
+  .page-heading .muted, .section-heading .muted, .section-heading .badge { font-size: 12px; }
+  .page-heading .button { font-size: 12px; min-height: 44px; }
+  .overview-grid { grid-template-columns: 1fr; }
+  .toolbar button, .station-controls summary { font-size: 12px; }
+  .hardware-grid, .fields { grid-template-columns: 1fr; }
+  .station-numbers { gap: 10px; }
+  .station-numbers strong { font-size: 22px; }
+}

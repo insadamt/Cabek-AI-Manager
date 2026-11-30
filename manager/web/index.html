@@ -19,7 +19,7 @@
       >
       <nav class="header-nav" aria-label="Main navigation">
         <a href="#overview" aria-current="page">Overview</a
-        ><a href="#configuration">Configuration</a
+        ><a href="#configuration">Settings</a
         ><a href="#activity">Activity</a>
       </nav>
       <div class="header-right">
@@ -39,10 +39,10 @@
     <main id="overview">
       <div class="page-heading">
         <div>
-          <p class="eyebrow">YOUR CONNECTED WORKSPACE</p>
-          <h1>Station overview.</h1>
+
+          <h1>Station overview</h1>
           <p id="overview-description" class="muted">
-            Your applications, connections, and updates in one place.
+            Your station at a glance.
           </p>
         </div>
         <a
@@ -54,6 +54,7 @@
           >Open Cabek AI <span aria-hidden="true">↗</span></a
         >
       </div>
+      <a id="active-operation" class="active-operation" href="#activity" hidden>Operation in progress <span aria-hidden="true">→</span></a>
       <div id="notice" role="status" hidden>
         <span id="notice-message"></span
         ><button id="dismiss-notice" aria-label="Dismiss notification">
@@ -76,7 +77,7 @@
         <section class="panel station-card" aria-label="Station summary">
           <div class="station-card-top">
             <div>
-              <span class="eyebrow">STATION RUNTIME</span>
+
               <h2 id="runtime-title">Checking your station</h2>
             </div>
             <span id="runtime-badge" class="status-pill neutral">Checking</span>
@@ -110,19 +111,17 @@
           </ol>
         </section>
         <aside class="panel next-step">
-          <span class="eyebrow">YOUR NEXT STEP</span>
+
           <h2 id="next-title">Checking your station</h2>
           <p id="next-description">
             Reading application and connection status.
           </p>
           <button id="next-action" class="primary">Checking…</button
-          ><small
-            ><span aria-hidden="true">✓</span> Every application is included by
-            default.</small
           >
         </aside>
       </div>
-      <section id="applications">
+      <details id="applications" class="applications-disclosure panel">
+        <summary>Applications and updates <span aria-hidden="true">⌄</span></summary>
         <div class="section-heading">
           <div>
             <h2>Applications</h2>
@@ -164,7 +163,7 @@
         <p id="status-updated" class="status-updated">
           Checking application status…
         </p>
-      </section>
+      </details>
       <section id="connections">
         <div class="section-heading">
           <div>
@@ -193,8 +192,8 @@
       <section id="configuration">
         <div class="section-heading">
           <div>
-            <p class="eyebrow">ONE SETUP FOR THE WHOLE STATION</p>
-            <h2>Station configuration</h2>
+
+            <h2>Settings</h2>
             <p class="muted">
               Enter your hardware details. The Manager connects the applications
               for you.
@@ -385,13 +384,13 @@
           <div id="prerequisites"></div>
         </details>
       </section>
-      <section id="dossier-import" class="panel prerequisites">
-      <h2>Import existing dossiers</h2>
+      <details id="dossier-import" class="panel prerequisites">
+      <summary>Import existing dossiers</summary>
       <p class="muted">Copy native dossiers or a ZIP archive without replacing existing production data. Validate first; conflicts stop the entire import.</p>
       <label>Local directory or ZIP path<input id="dossier-import-source" placeholder="/absolute/path/to/dossiers" /></label>
       <label>Optional dossier IDs<input id="dossier-import-ids" placeholder="Comma-separated IDs; blank imports every valid dossier" /></label>
       <div class="main-actions"><button id="validate-dossier-import">Validate import</button><button id="apply-dossier-import">Import validated dossiers</button></div>
-    </section>
+    </details>
     <section id="activity">
         <div class="section-heading">
           <div>
