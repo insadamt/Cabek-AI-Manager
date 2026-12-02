@@ -80,15 +80,15 @@ Use a Python environment with the application test dependencies and the
 
 | Component | Local tag |
 | --- | --- |
-| Cabek AI Manager | `v0.3.6` |
+| Cabek AI Manager | `v0.3.5` |
 | Cabek Frontend | `v0.3.1` |
 | Cabek AI Backend | `v0.3.1` |
 | Tiandy Camera API | `v0.1.2` |
 
 Publish all component tags as stable releases before making the Manager patch
 available. The Manager Docker recipe verifies that the Frontend source supports
-connected same-origin mode before rebuilding. Manager v0.3.6 also includes the
-locally prepared v0.3.5 ESP32 deployment repair.
+connected same-origin mode before rebuilding. Manager v0.3.5 includes both the
+ESP32 deployment repair and the production connectivity patch.
 
 ## Manual station acceptance
 
