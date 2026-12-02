@@ -199,7 +199,7 @@ def create_app(root=None, watch_releases=True):
         config = active_configuration()
         return {"version": VERSION, "frontend_revision": frontend_revision, "github_validated": github_state["validated"], "installed": store.read("installed", {}),
                 "updates": store.read("updates", {"components": [], "updates_available": False}),
-                "job": jobs.snapshot(), "application_url": f"http://localhost:{config.app_port}",
+                "job": jobs.snapshot(), "application_url": f"http://127.0.0.1:{config.app_port}",
                 "recovery_required": bool(store.read("transaction", None)),
                 "configuration_pending": store.read("installed-configuration", None) != configuration.load().model_dump() or needs_private_storage(store)}
 

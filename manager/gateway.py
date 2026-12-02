@@ -4,10 +4,13 @@ Depends on FastAPI/httpx and a private Manager key. Application paths, payloads,
 headers and loopback requests stay native; no application hooks are injected.
 """
 import asyncio
+import logging
+import re
 from contextlib import asynccontextmanager
 import os
 from pathlib import Path
 import secrets
+import anyio
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -15,6 +18,21 @@ from fastapi.responses import JSONResponse, StreamingResponse
 HOP_HEADERS = {b'connection', b'keep-alive', b'proxy-authenticate', b'proxy-authorization',
                b'te', b'trailer', b'transfer-encoding', b'upgrade'}
 READ_METHODS = {'GET', 'HEAD', 'OPTIONS'}
+CAMERA_STREAM = re.compile(r'/api/cameras/[0-9]+/stream/?')
+LOG = logging.getLogger('uvicorn.error')
+
+
+class ProxyResponse(StreamingResponse):
+    def __init__(self, content, *, cleanup, status_code):
+        super().__init__(content, status_code=status_code)
+        self.cleanup = cleanup
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await self.cleanup()
 
 
 def transport_headers(headers):
@@ -70,9 +88,13 @@ def create_app(upstream=None, key=None, marker=None, transport=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        async with httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(connect=10, read=None, write=120, pool=30),
-                                     follow_redirects=False, trust_env=False) as client:
+        settings = {'follow_redirects': False, 'trust_env': False, 'transport': transport}
+        async with (
+            httpx.AsyncClient(**settings) as client,
+            httpx.AsyncClient(**settings, limits=httpx.Limits(max_connections=16, max_keepalive_connections=4)) as previews,
+        ):
             app.state.client = client
+            app.state.preview_client = previews
             yield
 
     app = FastAPI(lifespan=lifespan, docs_url=None, openapi_url=None)
@@ -110,14 +132,23 @@ def create_app(upstream=None, key=None, marker=None, transport=None):
         url = upstream.rstrip('/') + raw_path + ('?' + query if query else '')
         headers = [(name, value) for name, value in transport_headers(request.headers.raw)
                    if name.lower() not in {b'host', b'x-forwarded-for', b'forwarded', b'x-cabek-gateway-key'}]
+        camera_preview = request.method == 'GET' and CAMERA_STREAM.fullmatch(request.url.path)
+        client = app.state.preview_client if camera_preview else app.state.client
+        timeout = httpx.Timeout(connect=5, read=12 if camera_preview else (None if mutation else 45),
+                                write=120, pool=5)
         try:
-            outgoing = app.state.client.build_request(request.method, url, headers=headers, content=request.stream())
-            response = await app.state.client.send(outgoing, stream=True)
-        except (httpx.HTTPError, OSError):
+            outgoing = client.build_request(request.method, url, headers=headers, content=request.stream(), timeout=timeout)
+            response = await client.send(outgoing, stream=True)
+        except (httpx.HTTPError, OSError) as error:
             await gate.finish(mutation)
-            return JSONResponse({'error': {'code': 'upstream_unavailable', 'message': 'The Cabek API is starting or unavailable.'}}, status_code=502)
+            LOG.warning('Cabek upstream %s during %s %s', type(error).__name__, request.method,
+                        'camera preview' if camera_preview else 'API request')
+            status = 504 if isinstance(error, httpx.TimeoutException) else 502
+            code = 'upstream_timeout' if status == 504 else 'upstream_unavailable'
+            return JSONResponse({'error': {'code': code, 'message': 'The Cabek API did not respond. Check Manager service status.'}}, status_code=status)
         except BaseException:
-            await gate.finish(mutation)
+            with anyio.CancelScope(shield=True):
+                await gate.finish(mutation)
             raise
         is_preview = any(value in response.headers.get('content-type', '') for value in ('multipart/x-mixed-replace', 'text/event-stream'))
         if is_preview:
@@ -127,20 +158,27 @@ def create_app(upstream=None, key=None, marker=None, transport=None):
                 return JSONResponse({'error': 'Preview paused during maintenance.'}, status_code=503)
             gate.previews.add(response)
 
+        async def cleanup():
+            gate.previews.discard(response)
+            try:
+                await response.aclose()
+            finally:
+                await gate.finish(mutation)
+
         async def response_body():
             try:
                 async for chunk in response.aiter_raw():
                     yield chunk
-            except (httpx.ReadError, httpx.StreamClosed):
+            except (httpx.HTTPError, httpx.StreamError, OSError) as error:
                 if not (is_preview and gate.closed):
-                    raise
-            finally:
-                gate.previews.discard(response)
-                await response.aclose()
-                await gate.finish(mutation)
+                    LOG.warning('Cabek upstream response interrupted: %s (request ID %s)', type(error).__name__,
+                                response.headers.get('x-request-id', 'unavailable'))
+                    if not is_preview:
+                        raise
 
-        result = StreamingResponse(response_body(), status_code=response.status_code)
-        result.raw_headers = transport_headers(response.headers.raw)
+        result = ProxyResponse(response_body(), cleanup=cleanup, status_code=response.status_code)
+        result.raw_headers = [(name, value) for name, value in transport_headers(response.headers.raw)
+                              if name.lower() not in {b'date', b'server'}]
         return result
 
     return app

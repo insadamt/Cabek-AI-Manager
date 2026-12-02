@@ -16,7 +16,6 @@ server {
     proxy_read_timeout 3600s;
   }
   location / {
-    if ($host != localhost) { return 308 http://localhost:${CABEK_APPLICATION_PORT}$request_uri; }
     try_files $uri $uri/ /index.html;
   }
 }

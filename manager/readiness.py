@@ -20,8 +20,13 @@ def hardware_readiness(config, store=None, runner=None):
         if result.get('source') == 'demo':
             checks.append({'name':'NVR cameras', 'state':'attention', 'message':'Real NVR images are not measured while prepared demo operation is selected. Network and RTSP checks remain independent.'})
         else:
+            failed = sorted(configured - {camera['channel'] for camera in cameras if camera.get('online')})
+            detail = ' '.join(f"CH{camera['channel']} {camera['error_code']}." for camera in cameras
+                              if not camera.get('online') and camera.get('error_code'))
+            guidance = f" Check NVR playback and substreams for {', '.join(f'CH{channel}' for channel in failed)}." if failed else ''
             checks.append({'name': 'NVR cameras', 'state': 'ready' if online == len(configured) and online else 'disconnected',
-                           'message': f'{online} of {len(configured)} configured cameras delivering images.'})
+                           'message': f'{online} of {len(configured)} configured cameras delivering images.{guidance}'
+                                      + (' ' + detail if detail else '')})
     except (OSError, ValueError):
         checks.append({'name': 'NVR cameras', 'state': 'disconnected', 'message': 'NVR images are unavailable; verify its network and credentials.'})
     checks.append(lighting_hardware(config, store, runner))

@@ -4,6 +4,7 @@ Depends on the host Docker socket, GitHub credentials, and Linux serial devices.
 Only the manager's explicitly named Compose project is controlled.
 """
 import json
+from pathlib import Path
 import platform
 import socket
 
@@ -49,13 +50,24 @@ def docker_is_rootless(runner):
     return "name=rootless" in options
 
 
+def loopback_addresses():
+    try:
+        interfaces = Path('/proc/net/if_inet6').read_text().splitlines()
+    except OSError:
+        interfaces = []
+    ipv6_loopback = any(line.split()[0] == '0' * 31 + '1' for line in interfaces if line.strip())
+    return ('127.0.0.1', '::1') if ipv6_loopback else ('127.0.0.1',)
+
+
 def require_free_ports(config):
-    for port in (config.app_port, config.api_port):
-        with socket.socket() as listener:
-            try:
-                listener.bind(("127.0.0.1", port))
-            except OSError:
-                raise ValueError(f"Port {port} is already in use. Choose a free port in setup.") from None
+    for address in loopback_addresses():
+        family = socket.AF_INET6 if ':' in address else socket.AF_INET
+        for port in (config.app_port, config.api_port):
+            with socket.socket(family) as listener:
+                try:
+                    listener.bind((address, port))
+                except OSError:
+                    raise ValueError(f"Port {port} is already in use or unavailable on {address}. Choose a free port in setup.") from None
 
 
 def compose_command(store, *arguments):

@@ -10,6 +10,7 @@ import shlex
 from pathlib import Path
 from manager.configuration import data_root
 from manager.installation import OWNERSHIP_LABEL, installation_id
+from manager.system import loopback_addresses
 from manager.serial_hardware import CONTAINER_PORT, select_serial_port, serial_mapping
 
 
@@ -56,10 +57,7 @@ def render_compose(root, config, credentials, revisions, *, rootless=False):
                  'additional_contexts': {'deployment': str(recipes)}, 'labels': owner}
         if target:
             build['target'] = target
-        parameters = {'app_port': config.app_port} if key == 'frontend' else {}
-        if parameters:
-            build['args'] = {'VITE_API_BASE_URL': f'http://localhost:{config.app_port}'}
-        identity = hashlib.sha256(json.dumps([recipe_hash, target, parameters], sort_keys=True).encode()).hexdigest()[:12]
+        identity = hashlib.sha256(json.dumps([recipe_hash, target], sort_keys=True).encode()).hexdigest()[:12]
         revision = revisions['manager' if key == 'gateway' else key]['sha'][:12]
         service = {'build': build, 'image': f'cabek-managed-{key}:{revision}-{identity}',
                    'pull_policy': 'never', 'restart': 'unless-stopped'}
@@ -72,7 +70,9 @@ def render_compose(root, config, credentials, revisions, *, rootless=False):
         return service
 
     gateway = application('gateway')
-    gateway['ports'] = [f'127.0.0.1:{config.app_port}:80', f'127.0.0.1:{config.api_port}:8008']
+    gateway['ports'] = [{'host_ip': address, 'published': str(port), 'target': target}
+                        for address in loopback_addresses()
+                        for port, target in ((config.app_port, 80), (config.api_port, 8008))]
     gateway['environment'] = {'CABEK_GATEWAY_KEY': credentials['gateway_key'],
                               'CABEK_GATEWAY_MARKER': '/state/gateway-closed'}
     gateway['volumes'] = [f'{data}/runtime:/state']
@@ -128,7 +128,6 @@ def render_compose(root, config, credentials, revisions, *, rootless=False):
     backend['depends_on'] = {name: {'condition': 'service_healthy'} for name in ('gateway', 'cameras', 'lighting', 'ocr', 'pricing-web')}
     backend['healthcheck'] = python_health("import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/settings/operation',timeout=3)")
     frontend = application('frontend')
-    frontend['environment'] = {'CABEK_APPLICATION_PORT': str(config.app_port)}
     frontend['healthcheck'] = {'test': ['CMD', 'wget', '-qO-', 'http://127.0.0.1/health'], 'interval': '10s', 'timeout': '5s', 'retries': 18}
     services = {'gateway': gateway, 'database': database, 'pricing': pricing, 'pricing-web': pricing_web,
                 'cameras': cameras, 'lighting': lights, 'ocr': ocr, 'backend': backend, 'frontend': frontend}

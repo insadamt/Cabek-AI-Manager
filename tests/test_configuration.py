@@ -109,12 +109,17 @@ def test_disconnected_serial_device_is_a_valid_station_setting():
     assert SiteConfig(serial_device='/dev/serial/by-id/disconnected').serial_device.endswith('disconnected')
 
 
-def test_frontend_configuration_changes_image_identity_without_editing_sources(tmp_path):
+def test_frontend_uses_same_origin_on_both_loopbacks(tmp_path, monkeypatch):
+    monkeypatch.setattr('manager.compose.loopback_addresses', lambda: ('127.0.0.1', '::1'))
     credentials = Configuration(Store(tmp_path)).ensure_credentials()
     revisions = {item.key: {'sha': 'a' * 40} for item in enabled_components()}
     first = render_compose(tmp_path, SiteConfig(), credentials, revisions)
     second = render_compose(tmp_path, SiteConfig(app_port=8280), credentials, revisions)
-    assert first['services']['frontend']['image'] != second['services']['frontend']['image']
+    assert first['services']['frontend']['image'] == second['services']['frontend']['image']
+    assert 'args' not in second['services']['frontend']['build']
+    assert {(port['host_ip'], port['published'], port['target']) for port in second['services']['gateway']['ports']} == {
+        ('127.0.0.1', '8280', 80), ('127.0.0.1', '8181', 8008), ('::1', '8280', 80), ('::1', '8181', 8008),
+    }
     assert first['services']['backend']['image'] == second['services']['backend']['image']
     assert first['services']['backend']['network_mode'] == 'service:gateway'
     assert first['services']['backend']['environment']['CABEK_TUNNEL_MODE'] == 'tiandy'

@@ -75,6 +75,7 @@ def test_native_multipart_bytes_headers_query_and_status_are_preserved(station):
     body = b'--boundary\r\nContent-Disposition: form-data; name="file"; filename="native.bin"\r\n\r\n\x00\xff\r\n--boundary--\r\n'
     response = client.post('/api/upload?path=a%2Fb', content=body, headers={'Content-Type': 'multipart/form-data; boundary=boundary', 'Authorization': 'Bearer native-client', 'X-Forwarded-For': 'untrusted'})
     assert response.status_code == 201 and response.content == body
+    assert 'date' not in response.headers and 'server' not in response.headers
     assert response.headers['x-native'] == 'unchanged'
     assert response.headers.get_list('set-cookie') == ['first=1', 'second=2']
     assert requests[0][0] == '/api/upload?path=a%2Fb'
@@ -135,3 +136,18 @@ def test_maintenance_closes_native_preview_stream_without_blocking_reads(station
     assert results[0].status_code==200
     assert results[0].headers['content-type']=='multipart/x-mixed-replace; boundary=frame'
     assert client.get('/api/progress').status_code==200
+
+
+def test_upstream_timeout_has_distinct_status_and_does_not_retry_mutations(tmp_path):
+    import httpx
+    attempted = []
+
+    async def upstream(request):
+        attempted.append(request.method)
+        raise httpx.ReadTimeout('fixture', request=request)
+
+    app = create_app(marker=tmp_path / 'closed', transport=httpx.MockTransport(upstream))
+    with TestClient(app) as client:
+        assert client.post('/api/dossiers').status_code == 504
+    assert attempted == ['POST']
+    assert app.state.gate.active_mutations == 0

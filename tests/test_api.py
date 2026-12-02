@@ -131,7 +131,7 @@ def test_pending_port_change_keeps_open_and_resume_on_installed_services(tmp_pat
         assert client.put("/api/configuration", json={"app_port": 8380, "api_port": 8381}).status_code == 200
         status = client.get("/api/status").json()
         assert status["configuration_pending"]
-        assert status["application_url"] == "http://localhost:8180"
+        assert status["application_url"] == "http://127.0.0.1:8180"
         assert client.post("/api/resume", json={}).status_code == 200
     assert calls == [8181]
 

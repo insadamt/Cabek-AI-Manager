@@ -19,11 +19,11 @@ missing hardware is represented as disconnected or requiring attention.
 ## Runtime layout
 
 The Manager-owned gateway owns the shared Docker network namespace and host ports.
-The frontend serves on port 80 inside that namespace; its existing build-time API
-setting points to the canonical local application origin. It proxies API traffic
-through the gateway. Backend, cameras, lighting, and OCR use native loopback
+The frontend serves on port 80 inside that namespace and uses same-origin
+`/api` requests through the gateway. Backend, cameras, lighting, and OCR use native loopback
 addresses in the same namespace, preserving original local-settings restrictions.
-Only gateway ports are published, bound to host loopback. AutoEstimate PHP-FPM,
+Only gateway ports are published, bound to IPv4 loopback and to IPv6 loopback
+when the host supports it. AutoEstimate PHP-FPM,
 Nginx, and MariaDB use private Compose networking with a persistent SQL volume.
 
 The backend runs `python -m api`; lighting runs `python -m lighting_api`. Camera
@@ -31,8 +31,8 @@ startup is unchanged. OCR uses its native ASGI application and `/app/output`
 mount. No runtime JavaScript injection, backend authentication bypass, new health
 routes, changed seeders, or new Artisan commands are required in the apps.
 
-Image identities include source revision, deployment recipe content, and build
-parameters. Frontend port changes consequently produce a distinct recoverable
+Image identities include the source revision and deployment recipe content.
+Changing the application port updates the gateway mapping and reuses the frontend
 image. Runtime tuning imported from existing native dotenv files is retained;
 Manager resolves container paths, credentials, native real-camera mode, and
 internal service addresses. Private imported values are omitted from public APIs.
