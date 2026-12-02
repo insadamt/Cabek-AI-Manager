@@ -36,6 +36,7 @@ if [[ "$1" == install ]]; then
   [[ ! -e "$TEST_STATE/fail" ]] || exit 42
   touch "$TEST_STATE/python" "$TEST_STATE/venv" "$TEST_STATE/compose" "$TEST_STATE/buildx"
   cp "$TEST_STATE/docker-template" "$TEST_BIN/docker"
+  cp "$TEST_STATE/pkexec-template" "$TEST_BIN/pkexec"
   cp "$TEST_STATE/gh-template" "$TEST_BIN/gh"
 fi''')
         for name in ("touch", "cp"):
@@ -51,6 +52,8 @@ compose) [[ -e "$TEST_STATE/compose" ]];;
 buildx) [[ -e "$TEST_STATE/buildx" ]];;
 esac''')
         self.template("gh", "exit 0")
+        self.template("pkexec", "exit 0")
+        shutil.copy(self.state / "pkexec-template", self.bin / "pkexec")
         self.write("id", '''if [[ "$1" == -un ]]; then echo operator; exit; fi
 if [[ $# -gt 1 && -e "$TEST_STATE/member" ]] || [[ $# -eq 1 && -e "$TEST_STATE/active" ]]; then echo 'operator docker'; else echo operator; fi''')
         self.write("usermod", 'echo "usermod $*" >> "$TEST_STATE/log"\n[[ ! -e "$TEST_STATE/group-fail" ]] || exit 1\ntouch "$TEST_STATE/member"')
@@ -74,11 +77,12 @@ if [[ $# -gt 1 && -e "$TEST_STATE/member" ]] || [[ $# -eq 1 && -e "$TEST_STATE/a
         return subprocess.run([str(self.checkout / "start.sh")], env=self.env, text=True, capture_output=True)
 
     def test_fresh_install_group_activation_and_idempotent_restart(self):
+        (self.bin / "pkexec").unlink()
         result = self.start()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("STARTED", result.stdout)
         log = (self.state / "log").read_text()
-        self.assertIn("python3.11 python3.11-venv docker.io docker-compose-v2 docker-buildx", log)
+        self.assertIn("python3.11 python3.11-venv docker.io docker-compose-v2 docker-buildx pkexec", log)
         self.assertIn("--no-remove --no-upgrade", log)
         self.assertIn("usermod -aG docker operator", log)
         result = self.start()

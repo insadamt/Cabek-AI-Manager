@@ -1,100 +1,77 @@
-# ESP32 production deployment
+# ESP32 provisioning and station acceptance
 
-Manager v0.3.5 fixes a deployment path where Ubuntu detected the CP2102 as
-`/dev/ttyUSB0` but Docker started lighting without a serial device. In v0.3.4,
-automatic selection only looked under `/dev/serial/by-id`. The lighting process
-could pass its software health check and still return HTTP 503 on light commands.
+Manager provisions the selected USB serial adapter and verifies that the lighting
+process can open it inside Docker. This flow depends on local Linux Docker, udev,
+and a desktop polkit agent for initial administrator approval.
 
-## Detection, mapping and recovery
+## Station workflow
 
-Manager resolves stable udev aliases first and deduplicates aliases that point
-to the same character device. It also discovers bare `ttyUSB*` and `ttyACM*`
-nodes. Auto selects a single CP210x adapter when identified in sysfs, or a
-single available serial device if there are no CP210x candidates. Select the
-ESP32 explicitly by its stable alias when other serial devices are connected.
-A `by-path` alias follows the physical USB port. Docker uses the stable alias
-as the source when compatible with Docker's device syntax. A colon in an alias
-requires the resolved tty node in Compose. Manager tracks the resolved node
-and re-renders the mapping after a change. Updates and rollback reuse the saved
-selection.
+On a desktop session on the station, connect the ESP32 and select **Install
+ecosystem**, **Update All**, or **Start services**. Manager requests administrator
+approval when it needs to provision or repair the device rule. Approval applies
+the rule immediately. On Ubuntu, the authorized helper installs the missing
+`acl` package when needed.
 
-Conventional Docker receives one `rw` device mapping to `/dev/cabek-esp32`.
-The lighting process uses the station UID and receives the numeric device group
-as a supplementary group, which handles Ubuntu's normal `root:dialout` mode
-`0660`. With Rootless Docker, lighting uses its existing namespace UID 0 and
-binds the original device node at the same container path. The daemon owner's
-effective host permissions apply. Both modes keep the lighting container
-unprivileged, with all capabilities dropped.
+When installing with the ESP32 disconnected, connect it later and open
+**Connections → ESP32 lighting → Allow ESP32 access**. Use the same action after
+dismissing the prompt or upgrading from v0.3.5, which runs its existing deployment
+before starting the updated Manager. Enter administrator credentials in the
+station's native authorization dialog. If the prompt is unavailable, run Manager
+from an active desktop session with a polkit authentication agent and retry.
+After a rule is approved, automatic reconnect works without a desktop prompt.
 
-Install, update, start and rollback refresh the saved Compose mapping before
-starting lighting. If passthrough blocks startup, Manager retries lighting
-without the mapping and keeps the hardware selection. A running Manager notices
-USB node or boot identity changes and refreshes only lighting after the station
-is idle. If the station boots with no ESP32 attached, Manager clears the stale
-mapping so lighting can start in software-only mode. The station's existing
-startup must launch Manager for automatic hotplug recovery.
+If multiple adapters are detected, select the ESP32 using its stable device path
+in Configuration and apply it. **Auto** prefers a single CP210x adapter and can
+also select a sole USB serial adapter without a stable alias. A saved tty number
+is associated with the original USB identity at deployment so the selection
+survives renumbering. Select a stable path if intentionally changing adapters.
 
-## Permission and hardware diagnostics
+## Scope and recovery
 
-The **ESP32 lighting** row reports a missing or ambiguous device, a pending or
-stale mapping, a stopped container, and denied access separately. The Docker
-check verifies the device number and the lighting process's read/write access
-without opening the port. Use Cabek's lighting controls to confirm the firmware
-responds and the LEDs change.
+The rule matches the USB vendor, product, and physical USB port, plus the USB
+serial number when one is available. It retains the distro device owner and
+group, sets mode `0660`, and grants a named read/write ACL to the station
+account. Manager checks the rule and its effective ACL before requesting
+elevation. Existing grants survive a reboot or Manager reinstall. Moving to
+a different USB port can require fresh approval. Matching the physical port
+limits grants on adapters with missing or duplicate USB serial numbers.
 
-For persistent Rootless Docker permission, run the setup helper as the same
-station account that owns the rootless daemon. Run it from the v0.3.5 source
-directory, either the checkout at that release or Manager's
-`sources/manager/<release-sha>/` under its state directory.
+With Rootless Docker, container UID 0 maps to the local daemon owner and Compose
+binds only the original node to `/dev/cabek-esp32`. Manager checks that the
+selected rootless socket belongs to the station operator. With conventional
+Docker, Compose maps that device with `rw` and adds its numeric device group to
+the lighting process. Both configurations drop all capabilities.
 
-```bash
-sudo ./setup-serial-permissions.sh /dev/ttyUSB0
-```
+Manager records the real read/write open from the lighting container, using the
+same UID and groups as lighting. The check confirms the expected device number
+and queries tty attributes without sending firmware commands. Reconnection
+waits for native work to finish and refreshes only lighting. A Docker mapping
+failure falls back to software-only lighting and leaves a retry action in
+Manager. Permission denial, a busy serial port, and missing or stale devices
+each have their own diagnosis. Test the LEDs from Cabek after Manager verifies
+serial access.
 
-Use the actual ESP32 path shown by Manager. The helper writes a udev rule
-matching that USB product and physical port. It retains the serial owner and
-group, sets mode `0660`, and grants the invoking user read/write access with a
-named ACL. If the helper reports that `setfacl` is missing, install the Ubuntu
-`acl` package. Reconnect the ESP32 to the same USB port. Rerun the helper after moving the adapter to a different port. For
-conventional Docker, check `stat -c '%a %U %G %n' /dev/ttyUSB0` if the
-device lacks the expected group access. [udev rule reference](https://www.freedesktop.org/software/systemd/man/257/udev.html)
+## Manual station checklist
 
-If the row reports Docker access and `/api/lights/set` still returns 503, check
-the lighting container logs for serial errors, close any serial monitor using
-the ESP32, and verify the USB connection and firmware response.
+Run the checklist on an Ubuntu desktop with Rootless Docker, then repeat on a
+station using conventional Docker.
 
-## Verification
-
-The Manager suite passed 161 tests, with 10 opt-in station scenarios skipped.
-Both Node test files passed.
-
-Docker Compose validated all nine-service configurations with conventional
-Docker mapping, Rootless Docker bind configuration, and the ESP32 disconnected.
-An isolated conventional Docker project confirmed the exact device mapping in
-`docker inspect`, the device group and read/write access inside the container,
-and HTTP 503 with lighting still healthy when disconnected. On the same daemon,
-the single-node bind passed a real HTTP 200 lighting command to emulated firmware
-over a pseudo-terminal. The udev rule passed `udevadm verify`.
-
-A physical CP2102, visible LED output, station reboots, and a real Rootless
-Docker daemon still require acceptance on the station.
-
-## Manual Ubuntu station checklist
-
-- [ ] Record the current Compose project and MariaDB container ID. Upgrade
-      Manager to v0.3.5 and verify the saved ESP32 selection and MariaDB ID.
-- [ ] With the CP2102 connected, verify Manager detects the ESP32 even when
-      Ubuntu only exposes `/dev/ttyUSB0`.
-- [ ] Run `docker inspect <lighting-container> --format '{{json .HostConfig.Devices}} {{json .Mounts}} {{.HostConfig.Privileged}}'`.
-      On conventional Docker, expect the tty device or stable alias mapped to
-      `/dev/cabek-esp32` with `rw`. On Rootless Docker, expect the single-node
-      bind mount. Both should report `false` for privileged mode.
-- [ ] Use Cabek's lighting test to set a solid color and turn it off. Verify
-      HTTP 200 and visible output.
-- [ ] Unplug the ESP32 and confirm the lighting process stays healthy, the
-      ESP32 row reports it disconnected, and commands return HTTP 503.
-- [ ] Reconnect the ESP32, including a reconnect that changes the tty number.
-      Verify that only lighting is recreated and commands work again.
-- [ ] Reboot once with the ESP32 connected and once with it unplugged. Confirm
-      the selection survives, hardware status is accurate, and reconnect
-      restores control. Repeat on Rootless Docker after applying the udev rule.
+- [ ] On a fresh station with the ESP32 connected, install from Manager. Approve
+      the desktop prompt and confirm **Serial access verified in Docker** without
+      reconnecting. Set a color and turn it off in Cabek. Check the visible LEDs.
+- [ ] Upgrade a v0.3.5 station that reports Errno 13. Open the ESP32 card and
+      select **Allow ESP32 access**. Dismiss the first prompt and confirm Manager
+      explains how to retry while the other applications stay available. Retry
+      and approve. Check that the same MariaDB container and existing dossiers
+      remain available.
+- [ ] Disconnect the ESP32. Verify the card updates while lighting software
+      remains healthy. Reconnect to the same USB port, with another USB serial
+      device occupying the previous tty number. Confirm only lighting refreshes,
+      the right ESP32 opens without a new prompt, and the LEDs respond.
+- [ ] Reboot once with the ESP32 connected and once disconnected. Confirm
+      connection status follows the device and access recovers on reconnect.
+- [ ] Move the ESP32 to another USB port and approve access if requested.
+      Attach multiple adapters and verify Manager asks for a selection when
+      Auto is ambiguous.
+- [ ] Repeat install or update with an already approved adapter. Confirm Manager
+      reuses the approved rule and opens the device without another prompt.

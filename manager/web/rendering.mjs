@@ -99,7 +99,7 @@ export function renderOverview(status, config, snapshot) {
     step.setAttribute("aria-label", `${id}: ${done ? "complete" : "pending"}`);
   }
 }
-export function renderHardware(snapshot, configure) {
+export function renderHardware(snapshot, configure, retryEsp32, busy) {
   $("#hardware").replaceChildren();
   const checks = snapshot.hardware || [];
   $("#connection-count").textContent =
@@ -115,13 +115,23 @@ export function renderHardware(snapshot, configure) {
           ? "Connected"
           : check.state === "detected"
             ? "Verify output"
-            : "Needs connection",
+            : check.action === "authorize"
+              ? "Needs access"
+              : "Needs connection",
         `status-pill ${check.state === "ready" ? "good" : "warning"}`,
       ),
     );
     card.append(top);
     if (check.state !== "ready")
       card.append(element("p", check.message, "hardware-description"));
+    if (check.action) {
+      const authorize = check.action === "authorize";
+      const button = element("button", authorize ? "Allow ESP32 access" : "Retry ESP32", "text-button");
+      button.dataset.esp32Action = "";
+      button.disabled = busy;
+      button.addEventListener("click", () => retryEsp32(authorize));
+      card.append(button);
+    }
     const button = element("button", "Settings", "text-button");
     button.addEventListener("click", () =>
       configure(
@@ -132,7 +142,7 @@ export function renderHardware(snapshot, configure) {
             : "nvr_host",
       ),
     );
-    if (check.state !== "ready") card.append(button);
+    if (check.state !== "ready" && !check.action) card.append(button);
     $("#hardware").append(card);
   }
   if (!checks.length)

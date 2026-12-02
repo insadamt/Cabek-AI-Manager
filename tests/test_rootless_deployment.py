@@ -56,15 +56,21 @@ def test_rootless_render_uses_namespace_root_for_host_writable_services(tmp_path
         assert rootless["services"][name]["healthcheck"]["test"][0] == "CMD-SHELL"
 
 
-def test_first_install_removes_stale_containers_before_starting_database(tmp_path, monkeypatch):
+@pytest.mark.parametrize('reinstall', [False, True])
+def test_first_install_and_reinstall_prepare_serial_before_starting_database(tmp_path, monkeypatch, reinstall):
     monkeypatch.setattr('manager.orchestrator.validate_token', lambda *args: None)
     store = Store(tmp_path)
     configuration = Configuration(store)
     configuration.save({"nvr_host": "192.0.2.1", "nvr_password": "test-password",
                         "interior_url": "http://192.0.2.2"})
     # Simulate remnants from a failed install; no installed revision is recorded.
-    store.write("compose", {"name": "cabek-ai-manager", "services": {"gateway": {}}})
+    if reinstall:
+        store.write("compose", {"name": "cabek-ai-manager", "services": {"gateway": {}}})
     commands = []
+
+    def authorize(store, runner, configuration, *, rootless, log):
+        assert rootless
+        commands.append(["authorize"])
 
     def run(self, command, **kwargs):
         commands.append(command)
@@ -84,18 +90,23 @@ def test_first_install_removes_stale_containers_before_starting_database(tmp_pat
     monkeypatch.setattr(GitHub, "download", download)
     monkeypatch.setattr("manager.commands.CommandRunner.run", run)
     monkeypatch.setattr("manager.orchestrator.prepare_manager", lambda *args: None)
+    monkeypatch.setattr("manager.orchestrator.prepare_serial_permissions", authorize)
     monkeypatch.setattr("manager.orchestrator.provision_pricing", lambda *args: None)
     monkeypatch.setattr("manager.orchestrator.initialize_storage", lambda *args, **kwargs: None)
     monkeypatch.setattr("manager.orchestrator.request_native", lambda *args: {})
     monkeypatch.setattr("manager.orchestrator.resume", lambda *args: None)
-    monkeypatch.setattr("manager.serial_devices.device_signature", lambda *args: None)
+    monkeypatch.setattr("manager.serial_devices.station_serial_port", lambda *args, **kwargs: (None, False))
 
     Orchestrator(store, configuration).install(lambda message: None)
 
-    removal = next(i for i, c in enumerate(commands) if "rm" in c and c[-1] == "gateway")
     db = next(i for i, c in enumerate(commands) if c[-1] == "database" and "up" in c)
-    full = next(i for i, c in enumerate(commands) if "up" in c and "300" in c)
-    assert removal < db < full
+    full = next(i for i, c in enumerate(commands) if "up" in c and c[-1] == "frontend")
+    build = next(i for i, command in enumerate(commands) if command[-1] == "build")
+    lighting = next(i for i, command in enumerate(commands) if command[-1] == "lighting" and "up" in command)
+    assert build < commands.index(["authorize"]) < db < lighting < full
+    if reinstall:
+        removal = next(i for i, command in enumerate(commands) if "rm" in command and command[-1] == "gateway")
+        assert removal < db
     assert not any('down' in command for command in commands)
     assert '--no-recreate' in commands[db]
     assert "--force-recreate" not in commands[full]

@@ -7,7 +7,7 @@ sudo for system changes, and the selected user's Docker context.
 On startup, Manager checks Python 3.11 or newer and verifies that it can create a
 virtual environment. On Ubuntu 22.04 it selects Python 3.11 when the default is
 too old; it does not replace the system Python. It checks Docker,
-Compose V2 and Buildx, then installs only missing Ubuntu packages. Apt removal
+Compose V2, Buildx and pkexec, then installs only missing Ubuntu packages. Apt removal
 and upgrades of already installed packages are disabled. A conflicting package or
 unavailable repository causes installation to stop with apt's error; resolve the
 conflict or enable the appropriate Ubuntu repositories and retry.

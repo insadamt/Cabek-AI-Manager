@@ -132,8 +132,10 @@ def test_serial_reconnect_preserves_rootless_runtime_user(tmp_path, monkeypatch)
     store.write('installed-configuration', SiteConfig().model_dump())
     store.write('installed', {component.key: {'sha': 'a' * 40} for component in COMPONENTS})
     store.write('compose', {'services': {'gateway': {}, 'lighting': {'user': '0:0'}}})
-    monkeypatch.setattr('manager.serial_devices.device_signature',
-                        lambda config: {'path': '/dev/ttyUSB0', 'source': '/dev/ttyUSB0', 'device': 1, 'group': 20})
+    monkeypatch.setattr('manager.serial_devices.station_serial_port', lambda *args, **kwargs: (object(), False))
+    monkeypatch.setattr('manager.serial_devices.attachment_signature',
+                        lambda port: {'path': '/dev/ttyUSB0', 'source': '/dev/ttyUSB0', 'device': 1, 'group': 20})
+    monkeypatch.setattr('manager.serial_devices.check_serial_permissions', lambda *args, **kwargs: None)
     monkeypatch.setattr('manager.serial_devices.docker_is_rootless', lambda runner: True)
     monkeypatch.setattr('manager.serial_devices.drain', lambda *args: None)
     monkeypatch.setattr('manager.serial_devices.resume', lambda *args: None)

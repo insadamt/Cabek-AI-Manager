@@ -128,14 +128,17 @@ def test_new_writes_reopen_only_after_durable_deployment_state(tmp_path,monkeypa
     monkeypatch.setattr(GitHub,'download',lambda self,repository,sha,destination:destination.mkdir(parents=True))
     monkeypatch.setattr('manager.commands.CommandRunner.run',lambda *args,**kwargs:'')
     monkeypatch.setattr('manager.orchestrator.prepare_manager',lambda *args:None)
-    monkeypatch.setattr('manager.orchestrator.drain',lambda *args:None)
+    phases = []
+    monkeypatch.setattr('manager.orchestrator.prepare_serial_permissions',
+                        lambda *args, **kwargs: phases.append('authorize'))
+    monkeypatch.setattr('manager.orchestrator.drain', lambda *args: phases.append('drain'))
     monkeypatch.setattr('manager.orchestrator.idle_station',lambda *args:nullcontext())
     monkeypatch.setattr('manager.orchestrator.create_backup',lambda *args:tmp_path/'backups/snapshot')
     monkeypatch.setattr('manager.orchestrator.provision_pricing',lambda *args:None)
     monkeypatch.setattr('manager.orchestrator.initialize_storage',lambda *args,**kwargs:None)
     monkeypatch.setattr('manager.orchestrator.configure_real_station',lambda *args:pytest.fail('An update must preserve existing native operation preferences'))
     monkeypatch.setattr('manager.orchestrator.request_native',lambda *args:{'demo_mode':False})
-    monkeypatch.setattr('manager.serial_devices.device_signature',lambda *args:None)
+    monkeypatch.setattr('manager.serial_devices.station_serial_port', lambda *args, **kwargs: (None, False))
     opened=[]
     def open_admission(*args):
         assert store.read('transaction',None) is None
@@ -145,3 +148,4 @@ def test_new_writes_reopen_only_after_durable_deployment_state(tmp_path,monkeypa
     monkeypatch.setattr('manager.orchestrator.resume',open_admission)
     Orchestrator(store,configuration).update_all(lambda message:None)
     assert opened
+    assert phases == ['authorize', 'drain']

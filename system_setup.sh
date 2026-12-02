@@ -52,6 +52,11 @@ provision_system() {
         docker buildx version >/dev/null 2>&1 || packages+=("$buildx_package")
     fi
 
+    if ! command -v pkexec >/dev/null 2>&1 && [[ -r /etc/os-release ]] &&
+        ( . /etc/os-release; [[ "${ID:-}" == ubuntu ]] ); then
+        packages+=(pkexec)
+    fi
+
     if ((${#packages[@]})); then
         if [[ ! -r /etc/os-release ]] || ! ( . /etc/os-release; [[ "${ID:-}" == ubuntu ]] ); then
             printf 'Missing system dependencies: %s. Automatic installation requires Ubuntu.\n' "${packages[*]}" >&2

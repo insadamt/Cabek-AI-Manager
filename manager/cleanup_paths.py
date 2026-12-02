@@ -20,6 +20,7 @@ STATE_FILES = (
     "installed", "updates", "job", "transaction", "correction", "imports", "pricing-client",
     "real-operation-configured", "serial-attachment", "services-stopped", "deployment-engine",
     "manager-active", "manager-next", "manager-previous",
+    "serial-selection", "serial-permission", "serial-verification",
 )
 
 

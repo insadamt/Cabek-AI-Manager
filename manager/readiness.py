@@ -7,7 +7,7 @@ from manager.backend import request_native
 from manager.serial_diagnostics import lighting_hardware
 
 
-def hardware_readiness(config, store=None, runner=None):
+def hardware_readiness(config, store=None, runner=None, *, lighting_running=None):
     from manager.network_diagnostics import network_readiness
     checks = [network_readiness(config.nvr_host)]
     try:
@@ -29,7 +29,7 @@ def hardware_readiness(config, store=None, runner=None):
                                       + (' ' + detail if detail else '')})
     except (OSError, ValueError):
         checks.append({'name': 'NVR cameras', 'state': 'disconnected', 'message': 'NVR images are unavailable; verify its network and credentials.'})
-    checks.append(lighting_hardware(config, store, runner))
+    checks.append(lighting_hardware(config, store, running=lighting_running))
     try:
         result = request_native(config, '/api/settings/internal-lights/status')
         connected = isinstance(result.get('output'), bool)

@@ -155,3 +155,27 @@ def test_pending_port_change_stops_the_installed_backend(tmp_path, monkeypatch):
     assert ports == [8181]
     assert commands[0][-2:] == ["stop", "backend"]
     assert commands[1][-1] == "stop"
+
+
+def test_esp32_authorization_is_local_and_server_selected(client, monkeypatch):
+    from threading import Event
+
+    store = client.app.state.store
+    store.write("compose", {"services": {"gateway": {}, "lighting": {}}})
+    store.write("installed", {"lighting": {"tag": "v1.0.0"}})
+    completed = Event()
+    requests = []
+
+    def attach(state, runner, log, **options):
+        requests.append((state, options))
+        completed.set()
+
+    monkeypatch.setattr("manager.api.attach_serial", attach)
+    assert client.post("/api/esp32?authorize=true", json={},
+                       headers={"Origin": "https://other.example"}).status_code == 403
+    assert client.post("http://other.example/api/esp32?authorize=true", json={},
+                       headers={"Origin": "http://other.example"}).status_code == 403
+    assert not completed.is_set()
+    assert client.post("/api/esp32?authorize=true", json={"device": "/dev/unrelated", "uid": 999}).status_code == 200
+    assert completed.wait(3)
+    assert requests == [(store, {"authorize": True, "retry": True})]

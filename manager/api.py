@@ -22,7 +22,7 @@ from manager import VERSION
 from manager.backend import resume
 from manager.configuration import Configuration, SiteConfig, data_root
 from manager.readiness import hardware_readiness
-from manager.serial_devices import needs_attachment, attach_serial
+from manager.serial_devices import needs_attachment, attach_serial, installed_serial_config
 from manager.jobs import Jobs
 from manager.github_credentials import github_token, migrate_legacy_token, save_token, validate_token
 from manager.commands import CommandRunner
@@ -127,7 +127,9 @@ def create_app(root=None, watch_releases=True):
     @app.middleware("http")
     async def local_access(request: Request, call_next):
         host = getattr(request.client, "host", "")
-        if host not in ("127.0.0.1", "::1", "testclient"):
+        local_hostname = request.url.hostname in ("127.0.0.1", "::1", "localhost")
+        test_request = host == "testclient" and request.url.hostname == "testserver"
+        if host not in ("127.0.0.1", "::1", "testclient") or not (local_hostname or test_request):
             return JSONResponse(status_code=403, content={"error": "Manager is available on the station PC only."})
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             origin = request.headers.get("origin")
@@ -208,7 +210,8 @@ def create_app(root=None, watch_releases=True):
         try:
             runner = operations.create_runner()
             services = service_status(store, runner)
-            hardware = hardware_readiness(active_configuration(), store, runner) if store.read("installed", {}) else []
+            lighting_running = any(item.get("Service") == "lighting" and item.get("State") == "running" for item in services)
+            hardware = hardware_readiness(active_configuration(), store, runner, lighting_running=lighting_running) if store.read("installed", {}) else []
             return {"services": services, "hardware": hardware, "error": None}
         except (RuntimeError, OSError) as error:
             return {"services": [], "error": str(error)}
@@ -272,6 +275,15 @@ def create_app(root=None, watch_releases=True):
         if not store.read("installed", {}):
             raise ValueError("Install the ecosystem first.")
         return jobs.submit("Start services", operations.start)
+
+    @app.post("/api/esp32")
+    def retry_esp32(authorize: bool = False):
+        if store.read("transaction", None):
+            raise ValueError("Recover the interrupted operation first.")
+        if installed_serial_config(store) is None:
+            raise ValueError("Install the ecosystem first.")
+        return jobs.submit("Set up ESP32 access", lambda log: attach_serial(
+            store, operations.create_runner(log), log, authorize=authorize, retry=True))
 
     @app.post("/api/stop")
     def stop():

@@ -20,6 +20,7 @@ from manager.provisioning import provision_pricing, configure_real_station
 from manager.releases import GitHub, version_tuple
 from manager.self_update import prepare_manager
 from manager.serial_devices import attach_serial
+from manager.serial_permissions import prepare_serial_permissions
 from manager.deployment_migration import needs_private_storage
 from manager.system import compose_command, docker_is_rootless, preflight, require_free_ports
 from manager.lifecycle import remove_application_containers, start_database, start_applications
@@ -104,8 +105,10 @@ class Orchestrator:
         config = self.active_configuration()
         runner = self.create_runner(log)
         if 'gateway' in self.store.read('compose', {}).get('services', {}):
+            rootless = docker_is_rootless(runner)
+            prepare_serial_permissions(self.store, runner, config, rootless=rootless, log=log)
             start_database(self.store, runner)
-            start_applications(self.store, runner, log, config=config)
+            start_applications(self.store, runner, log, config=config, rootless=rootless)
         else:
             runner.run(compose_command(self.store, 'up', '-d', '--wait', '--wait-timeout', '240'), timeout=300)
         resume(config, self.configuration.ensure_credentials())
@@ -138,7 +141,7 @@ class Orchestrator:
             raise ValueError('\n'.join(failures))
         targets = {item['key']: item['latest'] if item['update_available'] else item['installed'] for item in updates['components']}
         if targets == previous and self.store.read('installed-configuration') == config.model_dump() and not needs_private_storage(self.store):
-            attach_serial(self.store, runner, log)
+            attach_serial(self.store, runner, log, authorize=True)
             log('Every application is at its latest published stable release.')
             return
         if any(not (self.store.root / 'sources' / component.key / targets[component.key]['sha']).exists()
@@ -165,6 +168,7 @@ class Orchestrator:
         runner.run([*candidate_command, 'build'], timeout=3600, idle_timeout=600, detect_buildkit_failure=True,
                    env={'COMPOSE_PARALLEL_LIMIT': str(parallelism), 'BUILDKIT_PROGRESS': 'plain'})
         manager_update = prepare_manager(self.store, targets['manager'], runner, log)
+        prepare_serial_permissions(self.store, runner, config, rootless=rootless, log=log)
         previous_config = self.active_configuration()
         backup = None
         drained = False

@@ -4,7 +4,7 @@ Install, configure, run, and update the complete Cabek station on one Ubuntu/Lin
 Manager owns the Docker recipes, configuration, update gateway, and private state;
 application repositories retain their original source and startup workflows.
 On Ubuntu, startup can install missing Python 3.11+, venv, Docker Engine,
-Compose and Buildx packages using apt.
+Compose, Buildx, and polkit tools using apt.
 
 ## Start
 
@@ -39,8 +39,10 @@ Runtime health and physical readiness are reported separately. A detected USB
 device does not prove that LEDs respond; verify actual output on the station.
 Auto detection prefers a CP210x device and can use `/dev/ttyUSB*` or
 `/dev/ttyACM*` when udev has no alias. If the selection is ambiguous, choose the
-ESP32's `/dev/serial/by-id/` or `/dev/serial/by-path/` entry. Manager refreshes
-the lighting container's mapping while the station is idle. See the
+ESP32's `/dev/serial/by-id/` or `/dev/serial/by-path/` entry. Approve the
+station's administrator prompt during setup or use **Allow ESP32 access** in the
+ESP32 connection card. Manager verifies a real serial open in Docker and reuses
+the approved permissions on reconnect. See the
 [ESP32 deployment report and station checklist](docs/esp32-deployment.md).
 
 Application and API ports default to **8180** and **8181**. Private configuration,

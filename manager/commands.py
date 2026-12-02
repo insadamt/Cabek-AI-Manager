@@ -11,6 +11,12 @@ import time
 from urllib.parse import quote, quote_plus
 
 
+class CommandFailure(RuntimeError):
+    def __init__(self, message, returncode):
+        super().__init__(message)
+        self.returncode = returncode
+
+
 class CommandRunner:
     def __init__(self, private_values=(), log=None):
         self.private_values = [variant for value in private_values if value for variant in (value, value.replace("$", "$$"), quote(value, safe=""), quote_plus(value))]
@@ -97,7 +103,7 @@ class CommandRunner:
                 if not quiet and text.strip():
                     self.log(self.redact(text[-12000:]))
                 if process.returncode:
-                    raise RuntimeError(self.redact(text[-5000:]) or f"Command failed: {arguments[0]} (exit {process.returncode})")
+                    raise CommandFailure(self.redact(text[-5000:]) or f"Command failed: {arguments[0]} (exit {process.returncode})", process.returncode)
                 return text
             finally:
                 if process.poll() is None:

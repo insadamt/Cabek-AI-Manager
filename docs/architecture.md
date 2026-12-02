@@ -51,9 +51,11 @@ under `.local/`. GitHub access uses the validated station token in the private i
 
 Application runtime and hardware readiness are independent. Camera readiness uses
 native frame availability; Shelly uses its existing status endpoint. Lighting
-process liveness and USB presence do not claim verified physical output. A device
-identity watcher refreshes only the lighting container mapping while native work
-is idle. Multiple devices require an explicit stable selection.
+process liveness, USB presence, and a verified serial open do not establish
+physical output. Manager obtains administrator approval for the device-specific
+udev ACL from the station desktop, then checks a read/write open in the lighting
+container. The device watcher refreshes only lighting while native work is idle.
+Multiple devices require an explicit stable selection.
 
 ## Update transaction
 

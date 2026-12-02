@@ -132,6 +132,8 @@ function render() {
   $("#github-form button").disabled = busy;
   configuration.storageLocked = installed;
   configuration.setBusy(busy || blocked);
+  const esp32Action = $("#hardware").querySelector("[data-esp32-action]");
+  if (esp32Action) esp32Action.disabled = busy || blocked;
   renderApplications(status, services);
   renderOverview(status, configuration.saved, services);
   renderActivity(status.job);
@@ -208,7 +210,12 @@ function refreshServices() {
         $("#status-updated").textContent = `Status unavailable: ${error.message}`;
         return;
       }
-      renderHardware(services, (field) => configuration.focus(field));
+      renderHardware(
+        services,
+        (field) => configuration.focus(field),
+        (authorize) => perform(`esp32?authorize=${authorize}`),
+        submitting || lastStatus?.job?.status === "running" || lastStatus?.recovery_required,
+      );
       renderDiagnostics(services, showLogs);
       render();
       $("#status-updated").textContent =

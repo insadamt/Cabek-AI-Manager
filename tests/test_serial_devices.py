@@ -18,7 +18,7 @@ from manager.storage import Store
 
 
 SIGNATURE = {'path': '/dev/ttyUSB0', 'source': '/dev/ttyUSB0', 'device': 48128, 'inode': 456, 'group': 20,
-             'owner': 0, 'mode': 0o660, 'boot': 'boot-a'}
+             'owner': 0, 'mode': 0o660, 'boot': 'boot-a', 'changed': 200, 'usb': None}
 LEGACY_MAPPING = '/dev/ttyUSB0:/dev/cabek-esp32'
 
 
@@ -38,7 +38,8 @@ def usb_devices(tmp_path, monkeypatch):
         details = original_stat(path, **kwargs)
         if path.parent == dev and path.name.startswith(('ttyUSB', 'ttyACM')):
             return SimpleNamespace(st_mode=0o20660, st_rdev=48128,
-                                   st_ino=details.st_ino, st_gid=20, st_uid=0)
+                                   st_ino=details.st_ino, st_gid=20, st_uid=0,
+                                   st_ctime_ns=details.st_ctime_ns)
         return details
 
     monkeypatch.setattr(Path, 'stat', stat_device)
@@ -145,13 +146,16 @@ def installed_station(tmp_path, mapping=None):
 def test_reconciliation_covers_missing_mapping_reboot_and_detach(tmp_path, monkeypatch):
     store = installed_station(tmp_path)
     store.write('serial-attachment', SIGNATURE)
-    monkeypatch.setattr('manager.serial_devices.device_signature', lambda config: SIGNATURE)
+    monkeypatch.setattr('manager.serial_devices.attachment_signature', lambda port: SIGNATURE)
     assert needs_attachment(store)
     store = installed_station(tmp_path, LEGACY_MAPPING)
-    assert not needs_attachment(store)
-    monkeypatch.setattr('manager.serial_devices.device_signature', lambda config: {**SIGNATURE, 'boot': 'boot-b'})
+    assert needs_attachment(store)  # Upgrade from a deployment without a real verification.
+    store.write('serial-verification', {'signature': SIGNATURE, 'verdict': 'denied'})
+    assert not needs_attachment(store)  # Avoid repeated jobs and authorization prompts.
+    monkeypatch.setattr('manager.serial_devices.attachment_signature', lambda port: {**SIGNATURE, 'boot': 'boot-b'})
     assert needs_attachment(store)
-    monkeypatch.setattr('manager.serial_devices.device_signature', lambda config: None)
+    monkeypatch.setattr('manager.serial_devices.station_serial_port', lambda *args, **kwargs: (None, False))
+    monkeypatch.setattr('manager.serial_devices.attachment_signature', lambda port: None)
     assert needs_attachment(store)
     for blocked_by in ('services-stopped', 'transaction', 'manager-next'):
         store.write(blocked_by, True)
@@ -163,7 +167,10 @@ def test_reconciliation_covers_missing_mapping_reboot_and_detach(tmp_path, monke
 def test_recreate_lighting_only_with_safe_fallback(tmp_path, monkeypatch, failure):
     store = installed_station(tmp_path, LEGACY_MAPPING)
     selected = {**SIGNATURE, 'path': '/dev/ttyUSB1', 'source': '/dev/ttyUSB1'}
-    monkeypatch.setattr('manager.serial_devices.device_signature', lambda config: selected)
+    monkeypatch.setattr('manager.serial_devices.station_serial_port', lambda *args, **kwargs: (object(), False))
+    monkeypatch.setattr('manager.serial_devices.attachment_signature', lambda port: selected)
+    monkeypatch.setattr('manager.serial_devices.check_serial_permissions', lambda *args, **kwargs: None)
+    monkeypatch.setattr('manager.serial_devices.verify_serial_access', lambda *args: 'accessible')
     monkeypatch.setattr('manager.serial_devices.docker_is_rootless', lambda runner: True)
     monkeypatch.setattr('manager.serial_devices.drain', lambda *args: None)
     monkeypatch.setattr('manager.serial_devices.resume', lambda *args: None)
@@ -193,29 +200,51 @@ def test_recreate_lighting_only_with_safe_fallback(tmp_path, monkeypatch, failur
     else:
         assert store.read('serial-attachment') == selected
         assert len(runner.commands) == 1
+    assert not needs_attachment(store)
     assert all(command[-1] == 'lighting' and '--force-recreate' in command and '--no-deps' in command
                for command in runner.commands)
 
 
 def test_start_without_hardware_removes_stale_mapping_but_keeps_lighting(tmp_path, monkeypatch):
     store = installed_station(tmp_path, LEGACY_MAPPING)
-    monkeypatch.setattr('manager.serial_devices.device_signature', lambda config: None)
+    monkeypatch.setattr('manager.serial_devices.station_serial_port', lambda *args, **kwargs: (None, False))
+    monkeypatch.setattr('manager.serial_devices.attachment_signature', lambda port: None)
     runner = SimpleNamespace(run=lambda *args, **kwargs: None)
     start_lighting(store, runner, SiteConfig(), lambda message: None)
     assert store.read('compose')['services']['lighting'] == {'image': 'pinned-release'}
     assert not needs_attachment(store)
 
 
-def test_hardware_check_reports_container_permissions(tmp_path, usb_devices):
+def test_hardware_check_reports_container_permissions(tmp_path, usb_devices, monkeypatch):
     add, _ = usb_devices
-    esp = add('ttyUSB0', cp210x=True)
+    add('ttyUSB0', cp210x=True)
     store = installed_station(tmp_path)
     config = SiteConfig()
-    runner = SimpleNamespace(run=lambda *args, **kwargs: 'denied\n')
-    assert 'mapping pending' in lighting_hardware(config, store, runner)['message']
+    runner = SimpleNamespace(run=lambda *args, **kwargs: 'cabek-serial:denied\n')
+    monkeypatch.setattr('manager.serial_devices.check_serial_permissions', lambda *args, **kwargs: None)
+    assert 'Waiting for Docker' in lighting_hardware(config, store)['message']
     start_lighting(store, runner, config, lambda message: None, rootless=True)
-    denied = lighting_hardware(config, store, runner)
+    denied = lighting_hardware(config, store)
     assert denied['state'] == 'attention'
-    assert f'./setup-serial-permissions.sh {esp}' in denied['message']
-    runner.run = lambda *args, **kwargs: 'accessible\n'
-    assert lighting_hardware(config, store, runner)['state'] == 'detected'
+    assert denied['action'] == 'authorize'
+    assert 'Docker serial access denied' in denied['message']
+    runner.run = lambda *args, **kwargs: 'cabek-serial:accessible\n'
+    start_lighting(store, runner, config, lambda message: None, rootless=True)
+    assert lighting_hardware(config, store)['state'] == 'detected'
+    assert lighting_hardware(config, store, running=False)['state'] == 'attention'
+
+
+def test_bare_tty_selection_follows_usb_identity_when_number_is_reused(tmp_path, usb_devices, monkeypatch):
+    add, _ = usb_devices
+    first = add('ttyUSB0', cp210x=True)
+    identity = ['10c4', 'ea60', 'port-1', 'cabek']
+    identities = {'ttyUSB0': identity}
+    monkeypatch.setattr(serial_hardware.SerialPort, 'usb_identity', lambda port: identities[port.node.name])
+    config = SiteConfig.model_construct(serial_device=str(first))
+    store = Store(tmp_path)
+    assert serial_hardware.station_serial_port(config, store, remember=True)[0].node == first
+    second = add('ttyUSB1', cp210x=True)
+    identities.update(ttyUSB0=['10c4', 'ea60', 'port-2', 'other'], ttyUSB1=identity)
+    assert serial_hardware.station_serial_port(config, store)[0].node == second
+    second.unlink()
+    assert serial_hardware.station_serial_port(config, store) == (None, False)
