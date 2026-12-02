@@ -1,72 +1,82 @@
-"""Reconcile a connected ESP32 with its Manager-owned Docker device mapping.
+"""Reconcile ESP32 hotplug and startup using the installed Compose project.
 
-Depends on native USB identities and the gateway's idle barrier. Reconnection
-restarts only the lighting container; application code and firmware stay unchanged.
+Live changes wait for idle and replace only lighting. Failed passthrough can
+fall back to software-only lighting while retaining the operator's selection.
 """
 from manager.backend import drain, request_native, resume
-from manager.compose import selected_serial_device, render_compose
 from manager.configuration import Configuration, SiteConfig
 from manager.native_idle import idle_station
+from manager.serial_hardware import mapped_serial_source, select_serial_port, serial_mapping
 from manager.system import compose_command, docker_is_rootless
 
 
 def device_signature(config):
-    device = selected_serial_device(config)
-    if not device:
-        return None
-    details = device.stat()
-    return {'path': str(device.resolve()), 'device': details.st_rdev, 'inode': details.st_ino, 'group': details.st_gid}
+    port, _ = select_serial_port(config.serial_device)
+    return port.signature() if port else None
 
 
 def needs_attachment(store):
-    if store.read('services-stopped', False) or store.read('transaction', None) or store.read('manager-next', None):
+    if any(store.read(key, None) for key in ('services-stopped', 'transaction', 'manager-next')):
         return False
-    installed = store.read('installed', {})
-    if 'lighting' not in installed or 'gateway' not in store.read('compose', {}).get('services', {}):
+    services = store.read('compose', {}).get('services', {})
+    if 'lighting' not in store.read('installed', {}) or not {'gateway', 'lighting'} <= services.keys():
         return False
     config = SiteConfig.model_construct(**store.read('installed-configuration', {}))
     signature = device_signature(config)
-    return bool(signature and signature != store.read('serial-attachment', None))
+    saved_source = mapped_serial_source(services['lighting'])
+    if signature:
+        return saved_source != signature['source'] or signature != store.read('serial-attachment')
+    return saved_source is not None
+
+
+def write_serial_mapping(store, signature, *, rootless):
+    compose = store.read('compose')
+    lighting = compose['services']['lighting']
+    # Only the new source needs escaping. The saved service is already escaped.
+    escaped = {**signature, 'source': signature['source'].replace('$', '$$')} if signature else None
+    updated = serial_mapping(lighting, escaped, rootless=rootless)
+    if lighting != updated:
+        compose['services']['lighting'] = updated
+        store.write('compose', compose)
+
+
+def start_lighting(store, runner, config, log, *, rootless=None, force=False):
+    signature = device_signature(config)
+    if signature and rootless is None:
+        rootless = docker_is_rootless(runner)
+    write_serial_mapping(store, signature, rootless=rootless)
+    recreate = force or (signature and signature != store.read('serial-attachment'))
+    command = ['up', '-d', '--no-deps', '--wait', '--wait-timeout', '120']
+    options = ['--force-recreate'] if recreate else []
+    try:
+        runner.run(compose_command(store, *command, *options, 'lighting'), timeout=150)
+    except (RuntimeError, OSError):
+        if not signature:
+            raise
+        log(f"ESP32 passthrough failed for {signature['path']}. Starting lighting without hardware; see ESP32 diagnostics.")
+        write_serial_mapping(store, None, rootless=rootless)
+        runner.run(compose_command(store, *command, '--force-recreate', 'lighting'), timeout=150)
+        signature = None
+    store.write('serial-attachment', signature)
+    return signature
 
 
 def attach_serial(store, runner, log):
-    config = SiteConfig.model_construct(**store.read('installed-configuration', {}))
-    signature = device_signature(config)
-    if not signature:
+    if not needs_attachment(store):
         return
+    config = SiteConfig.model_construct(**store.read('installed-configuration', {}))
     credentials = Configuration(store).ensure_credentials()
-    original = store.read('compose')
-    replacement = render_compose(store.root, config, credentials, store.read('installed'),
-                                 rootless=docker_is_rootless(runner))
-    changed = False
     try:
-        drain(config, credentials, log)
-        with idle_station(store.root, config, lambda path: request_native(config, path), log):
-            changed = True
-            store.write('compose', {**original, 'services': {**original['services'], 'lighting': replacement['services']['lighting']}})
-            runner.run(compose_command(store, 'up', '-d', '--no-deps', '--wait', '--force-recreate', 'lighting'), timeout=180)
-        store.write('serial-attachment', signature)
-        log('ESP32 mapping refreshed. Verify physical output with the existing Cabek controls.')
-    except Exception:
-        if changed:
-            store.write('compose', original)
-            runner.run(compose_command(store, 'up', '-d', '--no-deps', 'lighting'), timeout=120)
-        raise
+        # A background hardware change should release admission quickly if the station is busy.
+        drain(config, credentials, log, 10)
+        with idle_station(store.root, config, lambda path: request_native(config, path), log, 5):
+            connected = start_lighting(store, runner, config, log, force=True)
+        if connected:
+            log('ESP32 mapping refreshed. Verify physical output with the Cabek controls.')
+        else:
+            log('Lighting is running without an ESP32 mapping.')
     finally:
         try:
             resume(config, credentials)
         except OSError:
             log('Gateway unavailable; resume admission after recovering its connection.')
-
-
-def refresh_saved_serial_mapping(store, config):
-    """Refresh transient USB paths at startup without changing installed image revisions."""
-    compose = store.read('compose')
-    lighting = compose['services']['lighting']
-    lighting.pop('devices', None)
-    lighting.pop('group_add', None)
-    device = selected_serial_device(config)
-    if device:
-        lighting['devices'] = [f'{device.resolve()}:/dev/cabek-esp32']
-        lighting['group_add'] = [str(device.stat().st_gid)]
-    store.write('compose', compose)

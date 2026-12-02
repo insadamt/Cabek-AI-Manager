@@ -4,9 +4,10 @@ Depends on the host Docker socket, GitHub credentials, and Linux serial devices.
 Only the manager's explicitly named Compose project is controlled.
 """
 import json
-from pathlib import Path
 import platform
 import socket
+
+from manager.serial_hardware import serial_ports
 
 
 def preflight(runner, check_github):
@@ -26,7 +27,7 @@ def preflight(runner, check_github):
         checks.append({"name": "github", "ok": False, "detail": str(error)})
     checks.append({"name": "linux", "ok": platform.system() == "Linux", "detail": platform.system()})
     return {"ready": all(item["ok"] for item in checks), "checks": checks,
-            "serial_devices": [str(path) for path in Path("/dev/serial/by-id").glob("*")]}
+            "serial_devices": [str(port.alias) for port in serial_ports()]}
 
 
 def docker_is_rootless(runner):

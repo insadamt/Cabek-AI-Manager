@@ -3,6 +3,8 @@
 Depends on Compose's service graph and the saved project name. Namespace consumers
 must be removed before their gateway, including during rollback and recovery.
 """
+from manager.configuration import SiteConfig
+from manager.serial_devices import start_lighting
 from manager.system import compose_command
 
 
@@ -34,11 +36,16 @@ def start_database(store, runner):
                                '--wait-timeout', '180', 'database'), timeout=240)
 
 
-def start_applications(store, runner):
+def start_applications(store, runner, log=lambda message: None, *, config=None, rootless=None):
     services = store.read('compose', {}).get('services', {})
+    manage_lighting = {'gateway', 'lighting'} <= services.keys()
     for group in (('gateway', 'pricing'), ('cameras', 'lighting', 'ocr', 'pricing-web'),
                   ('backend', 'frontend')):
-        selected = [name for name in group if name in services]
+        selected = [name for name in group if name in services and (name != 'lighting' or not manage_lighting)]
+        if 'lighting' in group and manage_lighting:
+            if config is None:
+                config = SiteConfig.model_construct(**store.read('installed-configuration', {}))
+            start_lighting(store, runner, config, log, rootless=rootless)
         if selected:
             runner.run(compose_command(store, 'up', '-d', '--no-deps', '--wait',
                                        '--wait-timeout', '300', *selected), timeout=420)

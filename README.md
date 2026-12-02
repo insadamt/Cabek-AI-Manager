@@ -37,9 +37,11 @@ There is no Manager demo profile or application-selection switch.
 Disconnected hardware remains configured and its application stays installed.
 Runtime health and physical readiness are reported separately. A detected USB
 device does not prove that LEDs respond; verify actual output on the station.
-If several USB devices are present, select the ESP32's stable `/dev/serial/by-id/`
-path. Manager refreshes its Docker mapping when that device reconnects and the
-station is idle.
+Auto detection prefers a CP210x device and can use `/dev/ttyUSB*` or
+`/dev/ttyACM*` when udev has no alias. If the selection is ambiguous, choose the
+ESP32's `/dev/serial/by-id/` or `/dev/serial/by-path/` entry. Manager refreshes
+the lighting container's mapping while the station is idle. See the
+[ESP32 deployment report and station checklist](docs/esp32-deployment.md).
 
 Application and API ports default to **8180** and **8181**. Private configuration,
 credentials, exact source archives, backups, and station data live under `.local/`.

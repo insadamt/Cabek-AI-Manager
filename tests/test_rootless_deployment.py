@@ -77,6 +77,7 @@ def test_first_install_removes_stale_containers_before_starting_database(tmp_pat
 
     monkeypatch.setattr("manager.orchestrator.preflight", lambda *args: {"ready": True})
     monkeypatch.setattr("manager.orchestrator.require_free_ports", lambda *args: None)
+    monkeypatch.setattr("manager.orchestrator.check_build_capacity", lambda *args: None)
     monkeypatch.setattr(GitHub, "latest",
                         lambda *args: {"tag": "v1.0.0", "sha": "a" * 40, "url": "", "release_id": 1,
                                        "published_at": "2026-11-23", "notes": ""})

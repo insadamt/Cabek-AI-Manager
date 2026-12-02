@@ -87,10 +87,16 @@ def create_app(root=None, watch_releases=True):
                         pass
                 await asyncio.sleep(900)
         async def poll_serial_device():
+            next_attempt = 0
             while True:
                 try:
-                    if (jobs.snapshot() or {}).get("status") != "running" and await asyncio.to_thread(needs_attachment, store):
-                        jobs.submit("Connect ESP32 device", lambda log: attach_serial(store, operations.create_runner(log), log))
+                    loop = asyncio.get_running_loop()
+                    if (jobs.snapshot() or {}).get("status") != "running":
+                        if not await asyncio.to_thread(needs_attachment, store):
+                            next_attempt = 0
+                        elif loop.time() >= next_attempt:
+                            jobs.submit("Refresh ESP32 connection", lambda log: attach_serial(store, operations.create_runner(log), log))
+                            next_attempt = loop.time() + 60
                 except (OSError, ValueError):
                     pass
                 await asyncio.sleep(5)
@@ -200,7 +206,10 @@ def create_app(root=None, watch_releases=True):
     @app.get("/api/services")
     def services():
         try:
-            return {"services": service_status(store, operations.create_runner()), "hardware": hardware_readiness(active_configuration()) if store.read("installed", {}) else [], "error": None}
+            runner = operations.create_runner()
+            services = service_status(store, runner)
+            hardware = hardware_readiness(active_configuration(), store, runner) if store.read("installed", {}) else []
+            return {"services": services, "hardware": hardware, "error": None}
         except (RuntimeError, OSError) as error:
             return {"services": [], "error": str(error)}
 

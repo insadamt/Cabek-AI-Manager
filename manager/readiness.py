@@ -3,13 +3,11 @@
 Depends on native camera/Shelly GET endpoints and host USB discovery. TCP liveness
 never claims that physical lighting was verified; no device commands are sent.
 """
-import json
-from urllib.request import urlopen
 from manager.backend import request_native
-from manager.compose import selected_serial_device
+from manager.serial_diagnostics import lighting_hardware
 
 
-def hardware_readiness(config):
+def hardware_readiness(config, store=None, runner=None):
     from manager.network_diagnostics import network_readiness
     checks = [network_readiness(config.nvr_host)]
     try:
@@ -26,9 +24,7 @@ def hardware_readiness(config):
                            'message': f'{online} of {len(configured)} configured cameras delivering images.'})
     except (OSError, ValueError):
         checks.append({'name': 'NVR cameras', 'state': 'disconnected', 'message': 'NVR images are unavailable; verify its network and credentials.'})
-    device = selected_serial_device(config)
-    checks.append({'name': 'ESP32 lighting', 'state': 'detected' if device else 'disconnected',
-                   'message': 'USB device detected. Verify actual output with Cabek lighting controls.' if device else 'Connect the configured ESP32 USB device. The lighting application remains installed.'})
+    checks.append(lighting_hardware(config, store, runner))
     try:
         result = request_native(config, '/api/settings/internal-lights/status')
         connected = isinstance(result.get('output'), bool)

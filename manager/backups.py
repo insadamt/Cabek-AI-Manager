@@ -141,7 +141,8 @@ def restore_backup(store, runner, folder, log):
     if not saved_config.exists():
         saved_config = folder / 'configuration.json'
     values = json.loads(saved_config.read_text()) if saved_config.exists() else {}
-    data = data_root(store.root, SiteConfig.model_construct(**values))
+    config = SiteConfig.model_construct(**values)
+    data = data_root(store.root, config)
     data.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(prefix='.restore-', dir=data) as temporary:
         stage = Path(temporary)
@@ -177,5 +178,5 @@ def restore_backup(store, runner, folder, log):
             (store.root / (name + '.json')).unlink(missing_ok=True)
     if 'gateway' not in restored_compose.get('services', {}):
         (data / 'runtime/manager-maintenance.lock').unlink(missing_ok=True)
-    start_applications(store, runner)
+    start_applications(store, runner, log, config=config)
     log('Previous applications, database and private state restored; replaced data retained under data/recovery.')

@@ -10,6 +10,7 @@ import shlex
 from pathlib import Path
 from manager.configuration import data_root
 from manager.installation import OWNERSHIP_LABEL, installation_id
+from manager.serial_hardware import CONTAINER_PORT, select_serial_port, serial_mapping
 
 
 def escape_compose_literals(value):
@@ -20,14 +21,6 @@ def escape_compose_literals(value):
     if isinstance(value, dict):
         return {key: escape_compose_literals(item) for key, item in value.items()}
     return value
-
-
-def selected_serial_device(config):
-    if config.serial_device not in ('', 'auto'):
-        path = Path(config.serial_device)
-        return path if path.exists() and path.is_char_device() else None
-    devices = sorted(Path('/dev/serial/by-id').glob('*'))
-    return devices[0] if len(devices) == 1 else None
 
 
 def prepare_runtime_directories(root, config=None):
@@ -111,11 +104,9 @@ def render_compose(root, config, credentials, revisions, *, rootless=False):
         'CAMERA_CHANNELS': ','.join(map(str, config.camera_channels))}
     cameras['healthcheck'] = python_health("import os,urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8001/api/cameras',headers={'X-API-Key':os.environ['CAMERA_API_KEY']}),timeout=3)")
     lights = application('lighting')
-    lights['environment'] = {'CABEK_LIGHTS_PORT': '/dev/cabek-esp32'}
-    device = selected_serial_device(config)
-    if device:
-        lights['devices'] = [f'{device.resolve()}:/dev/cabek-esp32']
-        lights['group_add'] = [str(device.stat().st_gid)]
+    lights['environment'] = {'CABEK_LIGHTS_PORT': CONTAINER_PORT}
+    port, _ = select_serial_port(config.serial_device)
+    lights = serial_mapping(lights, port.signature() if port else None, rootless=rootless)
     lights['healthcheck'] = python_health("import http.client; c=http.client.HTTPConnection('127.0.0.1',9001,timeout=3); c.request('GET','/api/lights/set'); r=c.getresponse(); assert r.status==405 and 'POST' in r.getheader('Allow','')")
     ocr = application('ocr')
     ocr['environment'] = {'ECONSTAT_API_TOKEN': credentials['ocr_token'], 'EASYOCR_MODULE_PATH': '/models',

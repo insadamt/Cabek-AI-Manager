@@ -19,6 +19,7 @@ from manager.native_idle import idle_station
 from manager.provisioning import provision_pricing, configure_real_station
 from manager.releases import GitHub, version_tuple
 from manager.self_update import prepare_manager
+from manager.serial_devices import attach_serial
 from manager.deployment_migration import needs_private_storage
 from manager.system import compose_command, docker_is_rootless, preflight, require_free_ports
 from manager.lifecycle import remove_application_containers, start_database, start_applications
@@ -100,14 +101,15 @@ class Orchestrator:
             raise
 
     def start(self, log):
-        from manager.serial_devices import refresh_saved_serial_mapping, device_signature
         config = self.active_configuration()
-        refresh_saved_serial_mapping(self.store, config)
         runner = self.create_runner(log)
-        runner.run(compose_command(self.store, 'up', '-d', '--wait', '--wait-timeout', '240'), timeout=300)
-        resume(self.active_configuration(), self.configuration.ensure_credentials())
+        if 'gateway' in self.store.read('compose', {}).get('services', {}):
+            start_database(self.store, runner)
+            start_applications(self.store, runner, log, config=config)
+        else:
+            runner.run(compose_command(self.store, 'up', '-d', '--wait', '--wait-timeout', '240'), timeout=300)
+        resume(config, self.configuration.ensure_credentials())
         self.store.write('services-stopped', False)
-        self.store.write('serial-attachment', device_signature(config))
 
     def apply(self, log, updating):
         if self.store.read('transaction', None):
@@ -136,6 +138,7 @@ class Orchestrator:
             raise ValueError('\n'.join(failures))
         targets = {item['key']: item['latest'] if item['update_available'] else item['installed'] for item in updates['components']}
         if targets == previous and self.store.read('installed-configuration') == config.model_dump() and not needs_private_storage(self.store):
+            attach_serial(self.store, runner, log)
             log('Every application is at its latest published stable release.')
             return
         if any(not (self.store.root / 'sources' / component.key / targets[component.key]['sha']).exists()
@@ -214,7 +217,7 @@ class Orchestrator:
             provision_pricing(self.store, self.configuration, runner, log)
             self.store.write('compose', self.render_candidate(config, self.configuration.ensure_credentials(), targets, rootless=rootless))
             self.import_datasets(config, targets, runner, log)
-            start_applications(self.store, runner)
+            start_applications(self.store, runner, log, config=config, rootless=rootless)
             if not self.store.read('real-operation-configured', False):
                 configure_real_station(self.store, runner)
             log('Preparing cached French/English OCR models on CPU; initial downloads may take several minutes.')
@@ -236,8 +239,6 @@ class Orchestrator:
             if self.store.read('correction', None):
                 correction = self.store.read('correction')
                 self.store.write('correction', {**correction, 'phase': 'completed'})
-            from manager.serial_devices import device_signature
-            self.store.write('serial-attachment', device_signature(config))
             self.store.write('services-stopped', False)
             self.store.write('transaction', None)
             committed = True
@@ -308,7 +309,7 @@ class Orchestrator:
                 resume(self.active_configuration(), self.configuration.ensure_credentials())
         elif not transaction.get('first_install', True):
             start_database(self.store, runner)
-            start_applications(self.store, runner)
+            start_applications(self.store, runner, log, config=self.active_configuration())
             resume(self.active_configuration(), self.configuration.ensure_credentials())
         (self.store.root / 'manager-next.json').unlink(missing_ok=True)
         self.store.write('transaction', None)
